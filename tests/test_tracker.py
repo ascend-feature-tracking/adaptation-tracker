@@ -1,7 +1,10 @@
 import copy
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+from scripts.verify_access import verify
+from scripts.common import Problem
 
 import yaml
 
@@ -50,6 +53,23 @@ class TrackerTests(unittest.TestCase):
     def block(self, obj):
         self.gh.rows[0]["body"] = issue_payload(self.req)["body"].replace(
             "{}", json.dumps(obj, ensure_ascii=False))
+
+    @patch("scripts.verify_access.api")
+    def test_access_check_is_read_only(self, query):
+        gh = Mock(repo=CONFIG["tracker"], project="p")
+        gh.issues.return_value = iter([])
+        query.return_value = dict(full_name=gh.repo, private=True, has_issues=True)
+        gh.graph.return_value = {"node": {"viewerCanUpdate": True}}
+        verify(gh)
+        self.assertEqual(query.call_args.args, ("repos/" + gh.repo, gh.token))
+        self.assertTrue(gh.graph.call_args.args[0].startswith("query"))
+        gh.issues.assert_called_once()
+        gh.create.assert_not_called()
+        gh.add.assert_not_called()
+        gh.initialize.assert_not_called()
+        gh.graph.return_value = {"node": {"viewerCanUpdate": False}}
+        with self.assertRaises(Problem):
+            verify(gh)
 
     def test_examples_and_yaml(self):
         for name in ["tracking-request", "tracking-receipt", "closed-results"]:

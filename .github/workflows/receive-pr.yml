@@ -10,6 +10,10 @@ on:
         description: '隔离演练，仅使用内存模拟，不访问 GitHub Issue 或 Project'
         type: boolean
         default: false
+      verify_access:
+        description: '仅供演练，另行检查 App 写授权并只读访问真实仓库和看板'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -17,7 +21,7 @@ concurrency:
   queue: max
 jobs:
   run:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (!inputs.verify_access || inputs.simulate)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -30,7 +34,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
       - name: 获取仅限本仓库的安装令牌
-        if: ${{ !inputs.simulate }}
+        if: ${{ !inputs.simulate || inputs.verify_access }}
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         continue-on-error: true
@@ -41,6 +45,11 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-issues: write
           permission-organization-projects: write
+      - name: 只读核验接收权限
+        if: inputs.simulate && inputs.verify_access
+        env:
+          TRACKER_TOKEN: ${{ steps.app.outputs.token }}
+        run: python -m scripts.verify_access
       - name: 隔离演练
         if: inputs.simulate
         env:
@@ -53,7 +62,7 @@ jobs:
           PAYLOAD: ${{ inputs.payload }}
         run: python -m scripts.receive_pr
       - name: 上传脱敏回执
-        if: always()
+        if: always() && hashFiles('tracking-receipt.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.simulate && 'simulation-' || '' }}tracking-receipt-${{ github.run_id }}-${{ github.run_attempt }}
