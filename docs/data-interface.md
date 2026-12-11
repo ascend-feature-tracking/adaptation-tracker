@@ -1,0 +1,103 @@
+# 个人雷达与组织追踪仓库的接口约定
+
+本页用于开发个人仓库侧的发送和拉取功能。组织仓库已提供接收工作流和闭环文件。个人侧只为人工选中的 PR 调用接口，不要把整个日报自动立项。
+
+| 方向 | 文件与约束 | 传输方式 |
+| --- | --- | --- |
+| 个人 → 组织 | [tracking-request.json](../examples/tracking-request.json) · [Schema](../schemas/tracking-request.schema.json) | 每个 PR 一次 workflow_dispatch，将 JSON 序列化为 payload 字符串 |
+| 组织 → 个人 | [tracking-receipt.json](../examples/tracking-receipt.json) · [Schema](../schemas/tracking-receipt.schema.json) | 在对应运行下下载 Artifact 压缩包 |
+| 组织 → 个人 | [closed-results.json](../examples/closed-results.json) · [Schema](../schemas/closed-results.schema.json) | 定时从 main 读取 [data/closed-results.json](../data/closed-results.json) |
+
+三种文件均为 UTF-8、JSON Schema Draft 2020-12、`schema_version: 1`。示例中的时间、PR 和 SHA 仅用于说明。未知版本、未知字段、重复 JSON 键和不符合规则的输入应拒绝处理。
+
+## 1. 权限和运行位置
+
+在个人侧受信任的后台或工作流里调用 API。为调用方单独申请只作用于组织仓库 `ascend-feature-tracking/adaptation-tracker` 的凭证。触发需要 **Actions 读写**，查询运行和下载回执需要 **Actions 读**，拉取闭环文件需要 **Contents 读**。只拉取结果时可单独分配 Contents 只读凭证。调用方无需 Issues 或组织 Projects 权限。
+
+个人仓库自带的 GITHUB_TOKEN 通常只覆盖本仓库。不要向个人仓库复制组织 App 私钥或本机管理员凭证。GitHub 的仓库级权限无法把 Actions 写权限限定到单一工作流，Contents 读权限也不限单个文件。限制密钥使用者和可调用的工作流，切勿将凭证放在 GitHub Pages、浏览器脚本、公共日志或不受信任的 PR 运行中。个人侧只消费以下三类数据，不抓取组织的 Issue、Project、工作流日志或其他文件。
+
+接口根地址为 `https://api.github.com/repos/ascend-feature-tracking/adaptation-tracker`。所有请求通过 HTTPS 在运行时注入认证头，设置 `X-GitHub-Api-Version: 2026-03-10` 和有效的 User-Agent。除读取原始文件外，使用 `Accept: application/vnd.github+json`。不记录认证头、签名下载地址或原始响应中的私有链接。
+
+[repositories.json](../config/repositories.json) 的 sender 当前为 `yinxiaoyun-tech/get-feature2`，用于记录对接方。workflow_dispatch 无法凭 payload 证明来源仓库身份，实际调用资格由 GitHub 授权控制。迁移雷达时更新 sender、调用方的密钥授权和触发配置。上游业务键无需改变。
+
+## 2. 从真实日报投影请求
+
+读取同一天的 `reports/YYYY-MM-DD/analysis.json` 和 `capture.json`。只取白名单字段。按 `(repo, number)` 联合查找，禁止按数组位置或单独的 PR 编号匹配。找不到匹配项、重复匹配或来源冲突时请停止并提示复核。
+
+| 请求字段 | 取值规则 |
+| --- | --- |
+| `request_id` | 为一次业务提交生成规范的 UUID，保存到个人侧待处理记录。网络重试复用，用户重新提交可换新 UUID |
+| `tracking_key` | 规范仓库全名、井号、正整数编号，如 `sgl-project/sglang#123`。不含空格、前导零或分支名 |
+| `source` | 从 capture 的 `repositories[].prs[]` 取 repo、number、title、url 和可选 merge_sha。标题非空且最多 240 字符，URL 必须精确等于 `https://github.com/{repo}/pull/{number}` |
+| `analysis.report_date` | 日报目录名，使用 YYYY-MM-DD |
+| `analysis` 其余字段 | 从 analysis 的 `prs[]` 投影 category、reason、feature_types、applicable_models、applicable_platforms、adaptation_record。后四个为字符串数组 |
+| `analysis.adaptation` | 只取 grade、reason |
+| `analysis.performance` | 只取 grade、summary，不传完整 metrics 或 compact |
+| `analysis.adaptation_priority` | 只取 state、score、max_score、reason。保留 pending、excluded 等原始状态。score 可缺失、为 null 或 0 至 10 的数字，0 是有效分数。若提供 max_score 则使用 10 |
+| `baseline` | 从 analysis 根级 baseline 取 ascend_main_sha、paired_vllm_sha，使用完整 40 位小写 SHA |
+
+必填顶层字段为 schema_version、request_id、tracking_key、source。analysis、baseline 和各可选评估字段缺失时可直接省略。完整接口以 Schema 为准。不要复制 owner、blockers、status_history、原始上游正文、diff 或其他内部字段。查看 [Python 映射示例](../scripts/report_request.py)，该模块仅构造和检查请求，不发送。
+
+## 3. 投递与关联运行
+
+调用 `POST /actions/workflows/receive-pr.yml/dispatches`，路径拼接在上述接口根地址后。请求体为 JSON，Content-Type 使用 application/json。下面的 Python 示例只构造**隔离演练**请求体。
+
+```python
+import json
+from pathlib import Path
+from uuid import uuid4
+
+request = json.loads(Path("examples/tracking-request.json").read_text("utf-8"))
+request["request_id"] = str(uuid4())
+body = {
+    "ref": "main",
+    "inputs": {
+        "payload": json.dumps(request, ensure_ascii=False, separators=(",", ":")),
+        "simulate": True,
+        "verify_access": True,
+    },
+}
+encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
+```
+
+- 正式投递时替换成真实选中记录，只传 `inputs.payload`。不要将字典直接放入 payload，也不要将整个请求体再包成字符串。
+- `simulate=true` 将建单、项目状态、复用和闭环全部放在内存中，不读写正式任务。额外指定 `verify_access=true` 会先请求真实安装令牌并只读检查写权限。单独启用 verify_access 而不启用 simulate 时，作业会跳过。
+- 保持请求紧凑，避免超过 Actions 输入限制和 Issue 正文的 65,000 字节检查。不要传任何密钥。dispatch 输入可能对仓库内具有 Actions 权限的人可见。
+- 保存响应中的 `workflow_run_id`，与 request_id、tracking_key 一起持久化。HTTP 成功只表示调度已受理。若未取得运行 ID，不要猜测最近一次运行，按下方重试策略处理。
+
+## 4. 回执下载与幂等重试
+
+1. 轮询 `GET /actions/runs/{workflow_run_id}`，开始可间隔 5 秒，随后退避至 30 秒，尊重限流和 Retry-After。等待 status 为 completed，记录 run_attempt。即使 conclusion 为 failure 也检查回执。
+2. 调用 `GET /actions/runs/{workflow_run_id}/artifacts`，需要时翻页。精确匹配 `tracking-receipt-{workflow_run_id}-{run_attempt}`，要求 expired 为 false。演练包另有 `simulation-` 前缀，禁止计入正式立项。
+3. 调用 `GET /actions/artifacts/{artifact_id}/zip`。GitHub 返回短期重定向地址，用不带原请求认证头的 HTTPS 请求下载。只读取 ZIP 根目录的 `tracking-receipt.json`，限制解压大小，不直接展开到工作目录。留存期为 14 天。
+4. 校验 Schema、request_id 和 tracking_key，确保与本次提交匹配。成功结果只接受对应运行结论为 success 的正式回执。失败时 error 仅供排错，若原始请求无法解析，标识可能为 null。缺回执、错配、取消、过期或不确定时保留待确认状态，禁止标记成功。
+
+| result | 个人侧处理 |
+| --- | --- |
+| created | 已新建 Issue、加入 Project 并确认初始状态。记录已立项 |
+| existing | 已复用已有任务或修复部分失败。记录已追踪，不推断开发进度 |
+| closed | 已有符合校验的闭环结论。等待快照提供公开结果，不从回执推断是哪种终态 |
+| failed | 展示脱敏错误。格式或权限问题先修复，临时故障再重试 |
+
+同一上游 PR 的业务唯一键是 tracking_key。所有业务工作流共享串行队列，GitHub 最多允许 100 个等待项。调用方应限制并发。对于超时、限流、网络问题或队列取消，先查原运行，再使用相同业务键和请求 ID 有限退避重试。每个新运行会重新查找开放和已关闭的 Issue，检查包含归档项的 Project 关联。不会按请求 ID 重复建单。已有状态和人工记录保持原样。若发现重复单，先由组织侧核对。
+
+## 5. 消费闭环快照
+
+调用 `GET /contents/data/closed-results.json?ref=main`，使用 `Accept: application/vnd.github.raw+json` 可直接读取文件。也可以用默认 JSON 响应，检查 encoding 为 base64 后解码 content。可保存 ETag 并发送 If-None-Match，304 时保持本地状态。
+
+1. 校验版本、Schema、时间戳、业务键和来源白名单。按带时区的时间比较 generated_at，拒绝旧快照。下载、解析或校验失败时保留上一份有效数据。
+2. 以 tracking_key 更新独立的闭环记录。items 仅允许已合入、已覆盖、不适配。保留 reason、adaptation_prs、evidence、closed_at、updated_at，以及适用的 full_scope_accepted 或 target_baseline_sha。适配 PR 是数组，包含 repo、number、url、state 和 merge_commit。按键和 updated_at 幂等更新。
+3. 对 `revoked_keys`（缺失视为空数组）逐项撤销先前展示的组织闭环，保留雷达原始分析和立项历史。撤销标识持续保留到该任务再次成功发布。不得将缺项、空列表、权限失败或单次拉取失败解释为撤销。键同时出现在 items 与 revoked_keys 时拒绝整份快照。
+4. 先在暂存区完成全量校验，再原子替换展示数据。只渲染公开字段，文本做转义，证据链接限制为配置中的公开 Ascend 仓库。禁止展示内部工作流和 Issue 链接、人员或开发进度。
+
+组织侧每天北京时间 23:17 尝试导出，也可手动执行。个人侧可在 23:45 后读取并按需补拉。完整审核规则与撤销操作见[协作规范](workflow.md)。
+
+## 6. 个人侧验收清单
+
+- [ ] 同号不同仓库、缺少评估字段、空分和零分均正确处理。
+- [ ] 演练与正式回执隔离，两个并发请求按各自运行 ID 匹配。
+- [ ] 缺回执、失败回执、错误标识和超时不会误报成功。
+- [ ] 三种闭环、多 PR、显式撤销、重新闭环与旧快照回放均通过测试。
+- [ ] 在公开 Pages 的网络请求和静态文件中检查无凭证、无组织内部详情。
+
+GitHub API 参考包括[触发工作流](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)、[列出和下载 Artifact](https://docs.github.com/en/rest/actions/artifacts)、[读取仓库文件](https://docs.github.com/en/rest/repos/contents#get-repository-content)和[并发队列](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)。

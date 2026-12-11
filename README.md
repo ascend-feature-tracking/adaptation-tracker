@@ -1,2 +1,47 @@
-# adaptation-tracker
-vLLM-Ascend 适配任务管理与闭环追踪
+# vLLM-Ascend 适配任务追踪
+
+本仓库承接上游特性雷达中人工选定的 PR。团队在 [Project #1 · vLLM-Ascend 适配追踪](https://github.com/orgs/ascend-feature-tracking/projects/1) 排期、分工、验证和闭环。每个上游 PR 对应一个 Issue，可以关联多个 Ascend 适配 PR。
+
+| 我要做什么 | 入口 |
+| --- | --- |
+| 提交一条雷达候选 | [请求格式和调用步骤](docs/data-interface.md) · [接收工作流](https://github.com/ascend-feature-tracking/adaptation-tracker/actions/workflows/receive-pr.yml) |
+| 手工补录、管理进度或处理阻塞 | [新建适配 Issue](https://github.com/ascend-feature-tracking/adaptation-tracker/issues/new?template=adaptation.yml) · [协作规范](docs/workflow.md) |
+| 核实正式权限，不创建任务 | 在接收工作流选择 main，粘贴[请求示例](examples/tracking-request.json)，同时勾选 `simulate` 和 `verify_access` |
+| 排查重复、失联或证据缺失 | [执行巡检](https://github.com/ascend-feature-tracking/adaptation-tracker/actions/workflows/check-consistency.yml) |
+| 发布审核后的结论 | [闭环填报示例](docs/workflow.md#闭环填报) · [导出工作流](https://github.com/ascend-feature-tracking/adaptation-tracker/actions/workflows/export-closed.yml) · [当前快照](data/closed-results.json) |
+
+**示例仅用于演练。** 省略两个开关即为正式请求。演练回执有 `simulation-` 前缀，个人仓库必须忽略。
+
+## 协作边界
+
+- [个人雷达](https://github.com/yinxiaoyun-tech/get-feature2) 采集上游、评分并选择候选。组织侧只接收一次性快照，重试保留人工编辑。
+- 本仓库管理开发优先级、人员、计划、阻塞、技术方案和验收。这些内容仅留在组织内。
+- 对接只使用请求、回执和闭环快照。个人仓库主动读取结果，组织侧无需个人仓库写权限。只有「已合入」「已覆盖」「不适配」能进入结果集。
+
+## 自动化与权限
+
+| 工作流 | 触发条件（北京时间） | 权限与副作用 |
+| --- | --- | --- |
+| `receive-pr.yml` | 手动或 API | 正式模式申请 Issues、组织 Projects 读写。创建或复用任务，上传回执 |
+| `check-consistency.yml` | 每天 22:37 或手动 | 只读，发现异常时失败并指出组织内 Issue 编号 |
+| `export-closed.yml` | 每天 23:17 或手动 | App 只读，仓库自带令牌只负责提交快照 |
+| `test.yml` | push、PR 或手动 | 离线测试，不需要 App 私钥 |
+
+三个业务工作流只在 main 执行，共用同一个并发队列。定时任务可能延迟，以 Actions 实际运行结果为准。
+
+组织私有 App 安装范围选择本仓库。授权仓库 Issues 读写、Metadata 只读、组织 Projects 读写。Projects 授权覆盖组织，代码通过 [配置](config/repositories.json) 选择目标项目。仓库 Actions Secrets 保存 `TRACKER_APP_CLIENT_ID` 和 `TRACKER_APP_PRIVATE_KEY`（完整 PEM）。无需个人账号令牌或 Webhook。限制能修改工作流和 main 的人员，密钥轮换后先做授权演练，再撤销旧密钥。
+
+## 本地开发与验收
+
+使用 Python 3.12 或更新版本，在仓库根目录运行下列 PowerShell 命令。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt PyYAML==6.0.3
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+$env:PAYLOAD = Get-Content -Raw -Encoding utf8 examples/tracking-request.json
+.\.venv\Scripts\python.exe -m tests.simulate
+.\.venv\Scripts\python.exe -m scripts.report_request 'D:\code\get-feature2\reports\2026-12-09'
+```
+
+最后一步是可选的本地兼容性检查，只读取指定日期的日报。演练生成的根目录回执由 Git 忽略。提交前同步 main，避免与自动导出提交冲突。修改接口时同步更新 Schema、示例、测试和对接文档。
