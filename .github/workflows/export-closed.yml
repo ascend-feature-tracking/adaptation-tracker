@@ -1,0 +1,47 @@
+name: 导出闭环快照
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 15 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: tracker-operations
+  queue: max
+jobs:
+  run:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: 获取仅限本仓库的安装令牌
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.TRACKER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TRACKER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-issues: read
+          permission-organization-projects: read
+      - name: 导出闭环快照
+        env:
+          TRACKER_TOKEN: ${{ steps.app.outputs.token }}
+        run: python -m scripts.export_closed
+      - name: 仅提交审核后的快照
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- data/closed-results.json
+          if ! git diff --cached --quiet; then
+            git commit -m '更新已审核的闭环快照'
+            git push origin HEAD:main
+          fi

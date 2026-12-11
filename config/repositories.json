@@ -1,0 +1,18 @@
+{
+  "tracker": "ascend-feature-tracking/adaptation-tracker",
+  "sender": "yinxiaoyun-tech/get-feature2",
+  "project_number": 1,
+  "status_field": "Status",
+  "initial_status": "评估中",
+  "sources": {
+    "vllm-project/vllm": {
+      "display": "vLLM",
+      "label": "source:vllm"
+    },
+    "sgl-project/sglang": {
+      "display": "SGLang",
+      "label": "source:sglang"
+    }
+  },
+  "adaptation_repo": "vllm-project/vllm-ascend"
+}

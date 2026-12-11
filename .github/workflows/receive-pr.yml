@@ -1,0 +1,62 @@
+name: 接收追踪请求
+on:
+  workflow_dispatch:
+    inputs:
+      payload:
+        description: 'UTF-8 tracking-request.json 字符串'
+        required: true
+        type: string
+      simulate:
+        description: '隔离演练，仅使用内存模拟，不访问 GitHub Issue 或 Project'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: tracker-operations
+  queue: max
+jobs:
+  run:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: 获取仅限本仓库的安装令牌
+        if: ${{ !inputs.simulate }}
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        continue-on-error: true
+        with:
+          client-id: ${{ secrets.TRACKER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TRACKER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-issues: write
+          permission-organization-projects: write
+      - name: 隔离演练
+        if: inputs.simulate
+        env:
+          PAYLOAD: ${{ inputs.payload }}
+        run: python -m tests.simulate
+      - name: 接收追踪请求
+        if: ${{ !inputs.simulate }}
+        env:
+          TRACKER_TOKEN: ${{ steps.app.outputs.token }}
+          PAYLOAD: ${{ inputs.payload }}
+        run: python -m scripts.receive_pr
+      - name: 上传脱敏回执
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.simulate && 'simulation-' || '' }}tracking-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tracking-receipt.json
+          if-no-files-found: error
+          retention-days: 14

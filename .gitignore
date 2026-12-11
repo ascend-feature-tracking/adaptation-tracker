@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env*
+*.pem
+*.key
+/tracking-receipt.json
+/.pytest_cache/

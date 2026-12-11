@@ -1,0 +1,105 @@
+name: 适配任务
+description: 手工补录上游 PR，提交前请检索已关闭任务，并在建单后加入组织 Project #1。
+title: "[vLLM #编号] 上游特性名称"
+labels: ["adaptation"]
+body:
+  - type: markdown
+    attributes:
+      value: "以下为雷达快照，手动建单请按原始日报填写。自动请求只在创建时填写，后续不会覆盖。"
+  - type: input
+    id: field-0
+    attributes:
+      label: 上游 PR 信息
+    validations:
+      required: true
+  - type: input
+    id: field-1
+    attributes:
+      label: 唯一追踪标识
+      description: 只填规范的仓库名和编号，如 vllm-project/vllm#72925，提交后请保留此标题与内容。
+    validations:
+      required: true
+  - type: textarea
+    id: field-2
+    attributes:
+      label: PR 简述
+    validations:
+      required: true
+  - type: textarea
+    id: field-3
+    attributes:
+      label: 特性分类和适用范围
+    validations:
+      required: false
+  - type: textarea
+    id: field-4
+    attributes:
+      label: 适配难度及评估依据
+    validations:
+      required: false
+  - type: textarea
+    id: field-5
+    attributes:
+      label: 性能收益分析
+    validations:
+      required: false
+  - type: textarea
+    id: field-6
+    attributes:
+      label: 雷达适配优先级评分
+    validations:
+      required: false
+  - type: textarea
+    id: field-7
+    attributes:
+      label: 建议适配步骤
+    validations:
+      required: false
+  - type: textarea
+    id: field-8
+    attributes:
+      label: 评估基线
+    validations:
+      required: false
+  - type: markdown
+    attributes:
+      value: "以下由团队人工维护。排期和开发优先级请在项目内确定。"
+  - type: textarea
+    id: field-9
+    attributes:
+      label: 实际适配方案
+    validations:
+      required: false
+  - type: textarea
+    id: field-10
+    attributes:
+      label: 验收清单
+      value: |
+        - [ ] 核对全部能力与基线
+        - [ ] 功能、性能和回归验证
+        - [ ] 复核关联 PR 及对外结论
+    validations:
+      required: false
+  - type: textarea
+    id: field-11
+    attributes:
+      label: 关联的 Ascend 适配 PR
+    validations:
+      required: false
+  - type: textarea
+    id: field-12
+    attributes:
+      label: 阻塞及依赖
+    validations:
+      required: false
+  - type: textarea
+    id: field-13
+    attributes:
+      label: 对外闭环结论
+      description: 依照 docs/workflow.md 填写，保留 JSON 代码块。
+      value: |
+        ```json
+        {}
+        ```
+    validations:
+      required: false
