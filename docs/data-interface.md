@@ -4,11 +4,13 @@
 
 | 方向 | 文件与约束 | 传输方式 |
 | --- | --- | --- |
-| 个人 → 组织 | [tracking-request.json](../examples/tracking-request.json) · [Schema](../schemas/tracking-request.schema.json) | 每个 PR 一次 workflow_dispatch，将 JSON 序列化为 payload 字符串 |
+| 个人 → 组织 | [批量请求](../examples/batch-request.json) · [外层 Schema](../schemas/batch-request.schema.json) | Git 推送 inbox，随后调用 receive-batch.yml |
+| 组织 → 个人 | [批量回执](../examples/batch-receipt.json) · [外层 Schema](../schemas/batch-receipt.schema.json) | 单个正式批量 Artifact |
+| 个人 → 组织 | [tracking-request.json](../examples/tracking-request.json) · [Schema](../schemas/tracking-request.schema.json) | 兼容旧版，每个 PR 一次 workflow_dispatch，将 JSON 序列化为 payload 字符串 |
 | 组织 → 个人 | [tracking-receipt.json](../examples/tracking-receipt.json) · [Schema](../schemas/tracking-receipt.schema.json) | 在对应运行下下载 Artifact 压缩包 |
 | 组织 → 个人 | [closed-results.json](../examples/closed-results.json) · [Schema](../schemas/closed-results.schema.json) | 定时从 main 读取 [data/closed-results.json](../data/closed-results.json) |
 
-三种文件均为 UTF-8、JSON Schema Draft 2020-12、`schema_version: 1`。示例中的时间、PR 和 SHA 仅用于说明。未知版本、未知字段、重复 JSON 键和不符合规则的输入应拒绝处理。
+以上文件均为 UTF-8、JSON Schema Draft 2020-12、`schema_version: 1`。示例中的时间、PR 和 SHA 仅用于说明。未知版本、未知字段、重复 JSON 键和不符合规则的输入应拒绝处理。
 
 ## 1. 权限和运行位置
 
@@ -33,12 +35,26 @@
 | `analysis` 其余字段 | 从 analysis 的 `prs[]` 投影 category、reason、feature_types、applicable_models、applicable_platforms、adaptation_record。后四个为字符串数组 |
 | `analysis.adaptation` | 只取 grade、reason |
 | `analysis.performance` | 只取 grade、summary，不传完整 metrics 或 compact |
-| `analysis.adaptation_priority` | 只取 state、score、max_score、reason。保留 pending、excluded 等原始状态。score 可缺失、为 null 或 0 至 10 的数字，0 是有效分数。若提供 max_score 则使用 10 |
+| `analysis.adaptation_priority` | 只取 state、score、max_score、reason。保留 pending、excluded 等原始状态。score 可缺失、为 null 或 0 至 10 的数字。仅当 performance.grade 为「无直接收益」或「负收益」时下限为 -7，0 是有效分数。若提供 max_score 则使用 10 |
 | `baseline` | 从 analysis 根级 baseline 取 ascend_main_sha、paired_vllm_sha，使用完整 40 位小写 SHA |
 
 必填顶层字段为 schema_version、request_id、tracking_key、source。analysis、baseline 和各可选评估字段缺失时可直接省略。完整接口以 Schema 为准。不要复制 owner、blockers、status_history、原始上游正文、diff 或其他内部字段。查看 [Python 映射示例](../scripts/report_request.py)，该模块仅构造和检查请求，不发送。
 
-## 3. 投递与关联运行
+## 3. Git 批量投递
+
+1. 部署 main 上的 receive-batch.yml、脚本和 Schema。向上传者独立授予本仓库 Contents 读写，并用规则集保护 main、工作流和 inbox 历史。Contents 写权限本身不限定目录。仅向可信人员开放，确认组织允许将请求持久保存在 Git 历史中。
+2. 在独立 inbox 分支只追加 requests/<小写 UUID>.json，首次可用无父提交创建分支。每个文件包含 schema_version、batch_id、items。外层版本为 1，每条按现有 tracking-request 校验。单批 1 至 500 条、最多 32 MiB，标识不得重复。禁止强推。test.yml 排除 inbox。
+3. 推送成功后，向 POST /actions/workflows/receive-batch.yml/dispatches 提交如下结构。演练设置 simulate 为 true，正式请求省略该字段。运行标题使用 tracking、批次 UUID、SHA 以空格连接，便于触发响应丢失后按工作流、main 和完整标题核对。没有查到运行时不自动重发。
+
+```json
+{"ref":"main","inputs":{"batch_id":"613cb6a3-fc06-46b8-a73e-2cc4bb7f0d83","commit_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","expected_count":"1","simulate":true}}
+```
+
+4. main 工作流使用只读凭证检查提交属于 inbox 历史，只读取该 SHA 下的普通 JSON 文件。不会检出或执行数据分支中的代码。批次标识、数量或唯一性错误会阻止写入。通过后共用一次 Issue 索引和 Project 配置，按条校验并串行立项。限流或接近时限时将剩余项标为失败，供显式重试。
+5. 在原运行下载 batch-receipt-{run_id}-{run_attempt}，ZIP 内只能有 batch-receipt.json。拒绝 simulation- 前缀。外层含 schema_version、batch_id、commit_sha、items，每条按 tracking-receipt 校验。只有运行成功、批次和提交匹配且每条请求均有唯一对应回执时才确认结果。工作流成功可包含个别 failed。只重试未成功项，系统故障时先复查原运行，重新处理会重新扫描远端任务。
+6. 演练可使用独立的测试请求和 simulate，或本地运行 python -m unittest discover -s tests。示例 SHA 仅为占位值。正式写入仍使用原组织 App，不向客户端授予 Project 写权限。
+
+### 兼容旧版单条投递
 
 调用 `POST /actions/workflows/receive-pr.yml/dispatches`，路径拼接在上述接口根地址后。请求体为 JSON，Content-Type 使用 application/json。下面的 Python 示例只构造**隔离演练**请求体。
 

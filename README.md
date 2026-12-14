@@ -4,6 +4,7 @@
 
 | 我要做什么 | 入口 |
 | --- | --- |
+| 批量提交雷达候选 | [Git 批量接口](docs/data-interface.md#3-git-批量投递) · [批量工作流](.github/workflows/receive-batch.yml) |
 | 提交一条雷达候选 | [请求格式和调用步骤](docs/data-interface.md) · [接收工作流](https://github.com/ascend-feature-tracking/adaptation-tracker/actions/workflows/receive-pr.yml) |
 | 手工补录、管理进度或处理阻塞 | [新建适配 Issue](https://github.com/ascend-feature-tracking/adaptation-tracker/issues/new?template=adaptation.yml) · [协作规范](docs/workflow.md) |
 | 核实正式权限，不创建任务 | 在接收工作流选择 main，粘贴[请求示例](examples/tracking-request.json)，同时勾选 `simulate` 和 `verify_access` |
@@ -22,14 +23,15 @@
 
 | 工作流 | 触发条件（北京时间） | 权限与副作用 |
 | --- | --- | --- |
+| `receive-batch.yml` | 手动或 API | 从指定 inbox 提交读取请求，每批一次初始化，逐条立项并上传统一回执 |
 | `receive-pr.yml` | 手动或 API | 正式模式申请 Issues、组织 Projects 读写。创建或复用任务，上传回执 |
 | `check-consistency.yml` | 每天 22:37 或手动 | 只读，发现异常时失败并指出组织内 Issue 编号 |
 | `export-closed.yml` | 每天 23:17 或手动 | App 只读，仓库自带令牌只负责提交快照 |
-| `test.yml` | push、PR 或手动 | 离线测试，不需要 App 私钥 |
+| `test.yml` | push（排除 inbox）、PR 或手动 | 离线测试，不需要 App 私钥 |
 
-三个业务工作流只在 main 执行，共用同一个并发队列。定时任务可能延迟，以 Actions 实际运行结果为准。
+四个业务工作流只在 main 执行，共用同一个并发队列。定时任务可能延迟，以 Actions 实际运行结果为准。
 
-组织私有 App 安装范围选择本仓库。授权仓库 Issues 读写、Metadata 只读、组织 Projects 读写。Projects 授权覆盖组织，代码通过 [配置](config/repositories.json) 选择目标项目。仓库 Actions Secrets 保存 `TRACKER_APP_CLIENT_ID` 和 `TRACKER_APP_PRIVATE_KEY`（完整 PEM）。无需个人账号令牌或 Webhook。限制能修改工作流和 main 的人员，密钥轮换后先做授权演练，再撤销旧密钥。
+组织私有 App 安装范围选择本仓库。授权仓库 Issues 读写、Metadata 只读、组织 Projects 读写。Projects 授权覆盖组织，代码通过 [配置](config/repositories.json) 选择目标项目。仓库 Actions Secrets 保存 `TRACKER_APP_CLIENT_ID` 和 `TRACKER_APP_PRIVATE_KEY`（完整 PEM）。批量上传端另需 Contents 读写，触发端使用 Actions 读写。无需 Webhook。限制能修改工作流和 main 的人员，密钥轮换后先做授权演练，再撤销旧密钥。
 
 ## 本地开发与验收
 

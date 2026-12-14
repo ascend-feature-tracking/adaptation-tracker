@@ -1,10 +1,15 @@
 """GitHub REST / GraphQL 适配层。只向 api.github.com 发送凭证。"""
 import json
 import os
+import time
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .common import CONFIG, Problem
+
+
+class RateLimited(Problem):
+    pass
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -25,6 +30,9 @@ def api(path, token=None, body=None):
         with build_opener(NoRedirect).open(request, timeout=30) as response:
             return json.load(response)
     except HTTPError as exc:
+        if exc.code == 429 or (exc.code == 403 and (
+                exc.headers.get("Retry-After") or exc.headers.get("X-RateLimit-Remaining") == "0")):
+            raise RateLimited("GitHub 限流，请稍后重试") from None
         raise Problem(f"GitHub HTTP {exc.code}，检查权限、资源或限流") from None
     except (URLError, OSError, ValueError):
         raise Problem("GitHub 响应异常，请稍后重试") from None
@@ -55,8 +63,17 @@ class GitHub:
         if CONFIG["initial_status"] not in self.options:
             raise Problem("项目缺少初始状态")
 
+    def before_write(self):
+        # 大批量写入按请求起始时间限速，不自动重放结果未知的 mutation。
+        delay = getattr(self, "_next_write", 0) - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        self._next_write = time.monotonic() + 1
+
     def graph(self, query, **variables):
         res = api("graphql", self.token, {"query": query, "variables": variables})
+        if any(e.get("type") == "RATE_LIMITED" for e in res.get("errors") or []):
+            raise RateLimited("GitHub 限流，请稍后重试")
         if res.get("errors") or not res.get("data"):
             raise Problem("GraphQL 操作失败，请核对 Project 和 App 权限")
         return res["data"]
@@ -72,6 +89,7 @@ class GitHub:
             page += 1
 
     def create(self, payload):
+        self.before_write()
         return api(f"repos/{self.repo}/issues", self.token, payload)
 
     def item(self, issue):
@@ -97,12 +115,14 @@ class GitHub:
             after = rows["pageInfo"]["endCursor"]
 
     def add(self, issue):
+        self.before_write()
         query = """mutation($p:ID!,$i:ID!){
           addProjectV2ItemById(input:{projectId:$p,contentId:$i}){item{id}}
         }"""
         self.graph(query, p=self.project, i=issue["node_id"])
 
     def initialize(self, item):
+        self.before_write()
         query = """mutation($p:ID!,$i:ID!,$f:ID!,$v:String!){
           updateProjectV2ItemFieldValue(input:{projectId:$p,itemId:$i,fieldId:$f,
             value:{singleSelectOptionId:$v}}){projectV2Item{id}}

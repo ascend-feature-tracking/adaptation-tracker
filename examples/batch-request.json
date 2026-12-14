@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "batch_id": "613cb6a3-fc06-46b8-a73e-2cc4bb7f0d83",
+  "items": [
+    {
+      "schema_version": 1,
+      "request_id": "33d21984-19af-49a9-a3c0-31713902d4a2",
+      "tracking_key": "vllm-project/vllm#72925",
+      "source": {
+        "repo": "vllm-project/vllm",
+        "number": 72925,
+        "title": "固定间隔下的调度策略（示例）",
+        "url": "https://github.com/vllm-project/vllm/pull/72925",
+        "merge_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "analysis": {
+        "report_date": "2026-12-09",
+        "category": "feature",
+        "reason": "验证调度行为。",
+        "feature_types": [
+          "框架侧：调度与均衡 / Scheduler"
+        ],
+        "applicable_models": [
+          "通用"
+        ],
+        "applicable_platforms": [
+          "通用"
+        ],
+        "adaptation": {
+          "grade": "低难度",
+          "reason": "复用调度入口。"
+        },
+        "performance": {
+          "grade": "待验证",
+          "summary": "需测量延迟与吞吐。"
+        },
+        "adaptation_priority": {
+          "state": "pending",
+          "score": null,
+          "max_score": 10
+        },
+        "adaptation_record": [
+          "核对基线并回归测试。"
+        ]
+      },
+      "baseline": {
+        "ascend_main_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "paired_vllm_sha": "cccccccccccccccccccccccccccccccccccccccc"
+      }
+    }
+  ]
+}

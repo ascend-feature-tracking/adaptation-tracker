@@ -239,7 +239,7 @@
                       "anyOf": [
                         {
                           "type": "number",
-                          "minimum": 0,
+                          "minimum": -7,
                           "maximum": 10
                         },
                         {
@@ -293,6 +293,38 @@
                   "type": "null"
                 }
               ]
+            }
+          },
+          "if": {
+            "required": [
+              "performance"
+            ],
+            "properties": {
+              "performance": {
+                "type": "object",
+                "required": [
+                  "grade"
+                ],
+                "properties": {
+                  "grade": {
+                    "enum": [
+                      "无直接收益",
+                      "负收益"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "adaptation_priority": {
+                "properties": {
+                  "score": {
+                    "minimum": 0
+                  }
+                }
+              }
             }
           },
           "required": [],

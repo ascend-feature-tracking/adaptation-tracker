@@ -1,6 +1,7 @@
 name: 离线验收
 on:
   push:
+    branches-ignore: [inbox]
   pull_request:
   workflow_dispatch:
 permissions:

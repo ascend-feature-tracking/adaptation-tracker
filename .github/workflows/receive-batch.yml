@@ -1,0 +1,74 @@
+name: 批量接收追踪请求
+run-name: ${{ inputs.simulate && 'simulation' || 'tracking' }} ${{ inputs.batch_id }} ${{ inputs.commit_sha }}
+on:
+  workflow_dispatch:
+    inputs:
+      batch_id:
+        description: 'inbox 批次 UUID'
+        type: string
+        required: true
+      commit_sha:
+        description: 'inbox 完整提交 SHA'
+        type: string
+        required: true
+      expected_count:
+        description: '请求条数'
+        type: string
+        required: true
+      simulate:
+        description: '内存演练，不修改 Issue 或 Project'
+        type: boolean
+        default: false
+env:
+  BATCH_ID: ${{ inputs.batch_id }}
+  COMMIT_SHA: ${{ inputs.commit_sha }}
+  EXPECTED_COUNT: ${{ inputs.expected_count }}
+permissions:
+  contents: read
+concurrency:
+  group: tracker-operations
+  queue: max
+jobs:
+  run:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: 核验 inbox 提交和批次
+        env:
+          INBOX_TOKEN: ${{ github.token }}
+        run: python -m scripts.receive_batch fetch
+      - name: 获取仅限本仓库的安装令牌
+        if: ${{ !inputs.simulate }}
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.TRACKER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TRACKER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-issues: write
+          permission-organization-projects: write
+      - name: 内存演练
+        if: inputs.simulate
+        run: python -m scripts.receive_batch simulate
+      - name: 串行处理整批
+        if: ${{ !inputs.simulate }}
+        env:
+          TRACKER_TOKEN: ${{ steps.app.outputs.token }}
+        run: python -m scripts.receive_batch consume
+      - name: 上传脱敏回执
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.simulate && 'simulation-' || '' }}batch-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: batch-receipt.json
+          if-no-files-found: error
+          retention-days: 14

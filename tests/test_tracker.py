@@ -75,7 +75,7 @@ class TrackerTests(unittest.TestCase):
         for name in ["tracking-request", "tracking-receipt", "closed-results"]:
             validate(name, example(name))
         paths = list((ROOT / ".github").rglob("*.yml"))
-        self.assertEqual(len(paths), 5)
+        self.assertEqual(len(paths), 6)
         for path in paths:
             doc = yaml.load(path.read_text("utf-8"), Loader=yaml.BaseLoader)
             if path.parent.name == "workflows":

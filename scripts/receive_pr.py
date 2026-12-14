@@ -9,20 +9,28 @@ from .export_closed import conclusion, publication
 from .manage_project import GitHub
 
 
-def receive(gh, data):
-    key = data["tracking_key"]
-    matches = []
+def issue_index(gh):
+    index = {}
     for issue in gh.issues():
-        body = issue["body"] or ""
-        if tracking_key(body) == key:
-            matches.append(issue)
-        elif (not tracking_key(body) and
-              any(x["name"] == "adaptation" for x in issue["labels"])):
+        key = tracking_key(issue["body"] or "")
+        if key:
+            index.setdefault(key, []).append(issue)
+        elif any(x["name"] == "adaptation" for x in issue["labels"]):
             raise Problem("已有适配单缺少标识，请先运行巡检")
+    return index
+
+
+def receive(gh, data, index=None):
+    if index is None:
+        index = issue_index(gh)
+    key = data["tracking_key"]
+    matches = index.get(key, [])
     if len(matches) > 1:
         raise Problem("检测到重复任务，请先人工核查")
     created = not matches
     issue = gh.create(issue_payload(data)) if created else matches[0]
+    if created:
+        index[key] = [issue]
     item, status, archived = gh.item(issue)
     if not item:
         gh.add(issue)
