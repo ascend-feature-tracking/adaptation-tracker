@@ -1,0 +1,26 @@
+---
+name: tracker-workflow
+description: 维护 adaptation-tracker 组织端接收、Issue 与 Project 状态规则、巡检、审核闭环导出和雷达接口兼容性。用于分析组织端流程、排查回执问题和离线验收。
+---
+
+# 组织侧适配工作流
+
+在包含 `config/repositories.json` 和 `scripts/receive_batch.py` 的 adaptation-tracker 仓库根目录运行命令。个人侧选择或提交上游 PR、查询批次、同步结果时使用 get-feature2 的 `$adaptation-tracking`。
+
+- 核对接收与回执时先读 [数据接口](../../../docs/data-interface.md)，追踪 `scripts/receive_batch.py`、`scripts/receive_pr.py` 与相应工作流。以 `仓库#编号` 区分上游 PR，核对批次、提交及请求标识，复用已有 Issue 时保留人工编辑。
+- 核对项目状态、巡检或闭环时先读 [协作规范](../../../docs/workflow.md) 和 `config/repositories.json`，检查对应脚本与工作流。区分组织内进度和可公开的审核结果。只导出符合规范的结论和显式撤销，不把私钥、人员、排期、阻塞等内部信息带到个人雷达。
+- 变更接口时同步核对 `schemas/`、`examples/`、`docs/data-interface.md`、双方解析逻辑和测试。默认用离线测试验证。演练回执不能作为真实立项证据。仅在用户授权对应操作时触发正式流程。
+
+## 本地验收
+
+使用 Python 3.12 或以上版本及仓库依赖，安装说明见 [README](../../../README.md)。在 PowerShell 中运行离线测试。
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests
+```
+
+跨仓库检查时，将下例日期替换为所需日报日期。此命令只校验投影，不发送请求。
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.report_request '..\get-feature2\reports\2026-12-09'
+```

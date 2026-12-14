@@ -1,0 +1,4 @@
+interface:
+  display_name: "组织适配工作流"
+  short_description: "排查组织端立项、项目状态和审核闭环，离线验证雷达数据接口"
+  default_prompt: "用 $tracker-workflow 检查组织端批量接收与回执流程，并运行离线测试。"

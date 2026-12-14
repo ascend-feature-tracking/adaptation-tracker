@@ -43,7 +43,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 $env:PAYLOAD = Get-Content -Raw -Encoding utf8 examples/tracking-request.json
 .\.venv\Scripts\python.exe -m tests.simulate
-.\.venv\Scripts\python.exe -m scripts.report_request 'D:\code\get-feature2\reports\2026-12-09'
+.\.venv\Scripts\python.exe -m scripts.report_request '..\get-feature2\reports\2026-12-09'
 ```
 
 最后一步是可选的本地兼容性检查，只读取指定日期的日报。演练生成的根目录回执由 Git 忽略。提交前同步 main，避免与自动导出提交冲突。修改接口时同步更新 Schema、示例、测试和对接文档。
