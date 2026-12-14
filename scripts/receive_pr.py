@@ -2,10 +2,9 @@
 import os
 from pathlib import Path
 
-from .common import (CONFIG, FINAL, Problem, check_request, now, save, strict_json,
+from .common import (CLOSED, CLOSED_OPTION, CONFIG, Problem, check_request, now, save, strict_json,
                      valid_id, valid_key, validate)
 from .create_issue import issue_payload, tracking_key
-from .export_closed import conclusion, publication
 from .manage_project import GitHub
 
 
@@ -31,22 +30,27 @@ def receive(gh, data, index=None):
     issue = gh.create(issue_payload(data)) if created else matches[0]
     if created:
         index[key] = [issue]
-    item, status, archived = gh.item(issue)
+    item, status, archived, closure = gh.item(issue)
     if not item:
         gh.add(issue)
-        item, status, archived = gh.item(issue)
+        item, status, archived, closure = gh.item(issue)
     if not item:
         raise Problem("未确认 Project 关联，请重试")
+    if closure == CLOSED_OPTION:
+        return "closed"
     if not status:
         if archived:
             raise Problem("归档条目缺少状态，需人工复核")
         gh.initialize(item)
-        item, status, _ = gh.item(issue)
+        item, status, archived, closure = gh.item(issue)
+        if closure == CLOSED_OPTION:
+            return "closed"
     if not item or not status or (created and status != CONFIG["initial_status"]):
         raise Problem("未确认项目初始状态，请检查内置规则后重试")
-    if status in FINAL:
-        publication(issue, status, conclusion(issue))
-        return "closed"
+    if closure is None and not archived:
+        # 重试可补齐新单的空字段，但不能把已发布记录的空值改成显式撤销。
+        if created or key not in strict_json(CLOSED.read_text("utf-8"))["items"]:
+            gh.initialize_closure(item)
     return "created" if created else "existing"
 
 

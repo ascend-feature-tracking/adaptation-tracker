@@ -67,6 +67,13 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(self.send()[0]["result"], "existing")
         self.assertEqual(len(self.gh.rows), 2)
 
+    def test_mixed_closures_follow_project_option(self):
+        self.extend(2)
+        self.assertEqual([row["result"] for row in self.send()], ["created", "created"])
+        self.gh.closures[1] = "已闭环"
+        self.gh.items[2] = "已覆盖"
+        self.assertEqual([row["result"] for row in self.send()], ["closed", "existing"])
+
     def test_limit_stops_writes(self):
         self.extend(3)
         self.gh.create = Mock(side_effect=RateLimited("限流"))

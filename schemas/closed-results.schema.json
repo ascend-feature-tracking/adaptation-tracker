@@ -23,7 +23,8 @@
             "enum": [
               "已合入",
               "已覆盖",
-              "不适配"
+              "不适配",
+              "已闭环"
             ]
           },
           "reason": {
@@ -101,14 +102,30 @@
         },
         "required": [
           "status",
-          "reason",
-          "adaptation_prs",
-          "evidence",
           "closed_at",
           "updated_at"
         ],
         "additionalProperties": false,
         "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "已闭环"
+                }
+              }
+            },
+            "then": {
+              "maxProperties": 3
+            },
+            "else": {
+              "required": [
+                "reason",
+                "adaptation_prs",
+                "evidence"
+              ]
+            }
+          },
           {
             "if": {
               "properties": {

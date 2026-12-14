@@ -77,7 +77,7 @@ body:
       value: |
         - [ ] 核对全部能力与基线
         - [ ] 功能、性能和回归验证
-        - [ ] 复核关联 PR 及对外结论
+        - [ ] 复核关联 PR 与适配范围
     validations:
       required: false
   - type: textarea
@@ -92,14 +92,6 @@ body:
       label: 阻塞及依赖
     validations:
       required: false
-  - type: textarea
-    id: field-13
+  - type: markdown
     attributes:
-      label: 对外闭环结论
-      description: 依照 docs/workflow.md 填写，保留 JSON 代码块。
-      value: |
-        ```json
-        {}
-        ```
-    validations:
-      required: false
+      value: "在 Project 的「闭环状态」选择「已闭环」即可确认，选择「未闭环」即可撤销。Status 独立记录进度。"

@@ -11,7 +11,8 @@ from jsonschema import Draft202012Validator, FormatChecker
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((ROOT / "config/repositories.json").read_text("utf-8"))
 CLOSED = ROOT / "data/closed-results.json"
-FINAL = {"已合入", "已覆盖", "不适配"}
+CLOSED_OPTION = "已闭环"
+OPEN_OPTION = "未闭环"
 
 
 class Problem(Exception):

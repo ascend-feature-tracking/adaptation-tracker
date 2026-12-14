@@ -6,7 +6,6 @@ from .common import CONFIG, Problem, valid_key
 
 MARKER = re.compile(r"^<!-- adaptation-tracker:v1 ([^\s]+) -->[ \t]*$", re.M)
 MANUAL = re.compile(r"^### 唯一追踪标识\n\s*([^\s]+)[ \t]*$", re.M)
-PUBLIC = re.compile(r"^#{2,3} 对外闭环结论[ \t]*\n\s*\x60{3}json\n(.*?)\n\x60{3}[ \t]*$", re.M | re.S)
 
 
 def tracking_key(body):
@@ -83,19 +82,16 @@ def issue_payload(data):
 ### 验收清单
 - [ ] 核对全部上游能力、目标基线和支持范围
 - [ ] 完成功能、性能和回归验证，记录可复核证据
-- [ ] 复核所有关联 PR 和对外结论
+- [ ] 复核关联 PR 与适配范围
 
 ### 关联的 Ascend 适配 PR
-可列多条，闭环时在下方 JSON 中逐一登记。
+可选，供团队参考。
 
 ### 阻塞及依赖
 待补充
 
-### 对外闭环结论
-\x60\x60\x60json
-{{}}
-\x60\x60\x60
-请按 docs/workflow.md 填写，仅在审核通过后批准发布。
+### 闭环操作
+在 Project 的「闭环状态」选择「已闭环」即可确认，选择「未闭环」即可撤销。Status 独立记录进度。
 """
     if len(body.encode("utf-8")) > 65000:
         raise Problem("Issue 正文过长，请精简雷达摘要")

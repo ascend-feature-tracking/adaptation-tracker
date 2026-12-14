@@ -92,7 +92,7 @@ encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
 | --- | --- |
 | created | 已新建 Issue、加入 Project 并确认初始状态。记录已立项 |
 | existing | 已复用已有任务或修复部分失败。记录已追踪，不推断开发进度 |
-| closed | 已有符合校验的闭环结论。等待快照提供公开结果，不从回执推断是哪种终态 |
+| closed | 项目已选「已闭环」。等待快照同步，不推断合入、覆盖或其他开发进度 |
 | failed | 展示脱敏错误。格式或权限问题先修复，临时故障再重试 |
 
 同一上游 PR 的业务唯一键是 tracking_key。所有业务工作流共享串行队列，GitHub 最多允许 100 个等待项。调用方应限制并发。对于超时、限流、网络问题或队列取消，先查原运行，再使用相同业务键和请求 ID 有限退避重试。每个新运行会重新查找开放和已关闭的 Issue，检查包含归档项的 Project 关联。不会按请求 ID 重复建单。已有状态和人工记录保持原样。若发现重复单，先由组织侧核对。
@@ -102,18 +102,18 @@ encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
 调用 `GET /contents/data/closed-results.json?ref=main`，使用 `Accept: application/vnd.github.raw+json` 可直接读取文件。也可以用默认 JSON 响应，检查 encoding 为 base64 后解码 content。可保存 ETag 并发送 If-None-Match，304 时保持本地状态。
 
 1. 校验版本、Schema、时间戳、业务键和来源白名单。按带时区的时间比较 generated_at，拒绝旧快照。下载、解析或校验失败时保留上一份有效数据。
-2. 以 tracking_key 更新独立的闭环记录。items 仅允许已合入、已覆盖、不适配。保留 reason、adaptation_prs、evidence、closed_at、updated_at，以及适用的 full_scope_accepted 或 target_baseline_sha。适配 PR 是数组，包含 repo、number、url、state 和 merge_commit。按键和 updated_at 幂等更新。
+2. 按 tracking_key 与 updated_at 幂等更新。新版 items 的每条记录仅有 `status`（「已闭环」）、`closed_at` 和 `updated_at`。时间取首次成功导出时间，重复导出不变。旧版「已合入」「已覆盖」「不适配」仍按原格式读取，保留已发布的历史证据。新闭环无需填写原因或证据。
 3. 对 `revoked_keys`（缺失视为空数组）逐项撤销先前展示的组织闭环，保留雷达原始分析和立项历史。撤销标识持续保留到该任务再次成功发布。不得将缺项、空列表、权限失败或单次拉取失败解释为撤销。键同时出现在 items 与 revoked_keys 时拒绝整份快照。
 4. 先在暂存区完成全量校验，再原子替换展示数据。只渲染公开字段，文本做转义，证据链接限制为配置中的公开 Ascend 仓库。禁止展示内部工作流和 Issue 链接、人员或开发进度。
 
-组织侧每天北京时间 23:17 尝试导出，也可手动执行。个人侧可在 23:45 后读取并按需补拉。完整审核规则与撤销操作见[协作规范](workflow.md)。
+组织侧每天北京时间 23:17 尝试导出，也可手动执行。个人侧可在 23:45 后读取并按需补拉。项目确认与撤销操作见[协作规范](workflow.md)。
 
 ## 6. 个人侧验收清单
 
 - [ ] 同号不同仓库、缺少评估字段、空分和零分均正确处理。
 - [ ] 演练与正式回执隔离，两个并发请求按各自运行 ID 匹配。
 - [ ] 缺回执、失败回执、错误标识和超时不会误报成功。
-- [ ] 三种闭环、多 PR、显式撤销、重新闭环与旧快照回放均通过测试。
+- [ ] 单选闭环、旧版详细结论、显式撤销、重新闭环与旧快照回放均通过测试。
 - [ ] 在公开 Pages 的网络请求和静态文件中检查无凭证、无组织内部详情。
 
 GitHub API 参考包括[触发工作流](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)、[列出和下载 Artifact](https://docs.github.com/en/rest/actions/artifacts)、[读取仓库文件](https://docs.github.com/en/rest/repos/contents#get-repository-content)和[并发队列](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)。

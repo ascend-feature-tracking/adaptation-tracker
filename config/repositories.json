@@ -3,6 +3,7 @@
   "sender": "yinxiaoyun-tech/get-feature2",
   "project_number": 1,
   "status_field": "Status",
+  "closure_field": "闭环状态",
   "initial_status": "评估中",
   "sources": {
     "vllm-project/vllm": {

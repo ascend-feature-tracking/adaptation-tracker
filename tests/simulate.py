@@ -1,5 +1,4 @@
 """隔离演练，不创建 GitHub 客户端，且不接收安装令牌。"""
-import json
 import os
 from pathlib import Path
 
@@ -12,6 +11,7 @@ class Memory:
     def __init__(self):
         self.rows = []
         self.items = {}
+        self.closures = {}
         self.fail = None
 
     def issues(self):
@@ -28,12 +28,15 @@ class Memory:
 
     def item(self, issue):
         n = issue["number"]
-        return (str(n) if n in self.items else None, self.items.get(n), False)
+        return (str(n) if n in self.items else None, self.items.get(n), False, self.closures.get(n))
 
     def add(self, issue):
         self.items.setdefault(issue["number"], None)
         if self.fail == "add":
             raise Problem("关联响应丢失")
+
+    def initialize_closure(self, item):
+        self.closures[int(item)] = "未闭环"
 
     def initialize(self, item):
         if self.fail == "before":
@@ -53,11 +56,9 @@ if __name__ == "__main__":
     assert receipt["result"] == "created" and gh.items[1] == "评估中"
     assert process(raw, lambda: gh)["result"] == "existing"
     assert len(gh.rows) == 1
-    gh.items[1] = "不适配"
-    decision = dict(status="不适配", approved=True, closed_at="2025-01-01T00:00:00Z",
-                    reason="技术原因：目标设备缺少此功能依赖的硬件指令")
-    gh.rows[0]["body"] = gh.rows[0]["body"].replace("\n{}\n", "\n" + json.dumps(decision) + "\n")
-    state, errors = snapshot(gh, dict(schema_version=1, generated_at=decision["closed_at"], items={}))
+    assert gh.closures[1] == "未闭环"
+    gh.closures[1] = "已闭环"
+    state, errors = snapshot(gh, dict(schema_version=1, generated_at="2025-01-01T00:00:00Z", items={}))
     assert not errors and strict_json(raw)["tracking_key"] in state["items"]
     assert process(raw, lambda: gh)["result"] == "closed"
     print("隔离演练通过，创建、初始化、复用、闭环及回执均符合预期")

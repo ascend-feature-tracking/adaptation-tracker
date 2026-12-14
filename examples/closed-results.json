@@ -3,21 +3,7 @@
   "generated_at": "2026-12-11T10:30:00+08:00",
   "items": {
     "vllm-project/vllm#72925": {
-      "status": "已合入",
-      "reason": "已完成全部调度场景的适配及验证。",
-      "adaptation_prs": [
-        {
-          "repo": "vllm-project/vllm-ascend",
-          "number": 10001,
-          "url": "https://github.com/vllm-project/vllm-ascend/pull/10001",
-          "state": "merged",
-          "merge_commit": "dddddddddddddddddddddddddddddddddddddddd"
-        }
-      ],
-      "evidence": [
-        "https://github.com/vllm-project/vllm-ascend/commit/dddddddddddddddddddddddddddddddddddddddd"
-      ],
-      "full_scope_accepted": true,
+      "status": "已闭环",
       "closed_at": "2026-12-11T10:30:00+08:00",
       "updated_at": "2026-12-11T10:30:00+08:00"
     }

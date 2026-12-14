@@ -5,7 +5,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from .common import CONFIG, Problem
+from .common import CLOSED_OPTION, CONFIG, OPEN_OPTION, Problem
 
 
 class RateLimited(Problem):
@@ -46,15 +46,19 @@ class GitHub:
             raise Problem("GitHub App 授权不可用，请检查 Actions Secrets")
         if os.getenv("GITHUB_REPOSITORY", self.repo) != self.repo:
             raise Problem("运行仓库与配置不匹配")
-        query = """query($org:String!,$n:Int!,$field:String!){
+        query = """query($org:String!,$n:Int!,$field:String!,$closure:String!){
           organization(login:$org){ projectV2(number:$n){
             id closed public field(name:$field){ ... on ProjectV2SingleSelectField {
+              id options { id name }
+            }}
+            closure:field(name:$closure){ ... on ProjectV2SingleSelectField {
               id options { id name }
             }}
           }}
         }"""
         p = self.graph(query, org=self.repo.split("/")[0], n=CONFIG["project_number"],
-                       field=CONFIG["status_field"])["organization"]["projectV2"]
+                       field=CONFIG["status_field"],
+                       closure=CONFIG["closure_field"])["organization"]["projectV2"]
         if not p or p["closed"] or p["public"] or not p["field"]:
             raise Problem("Project 不存在、已关闭、非私有或状态字段不可用")
         self.project = p["id"]
@@ -62,6 +66,12 @@ class GitHub:
         self.options = {x["name"]: x["id"] for x in p["field"]["options"]}
         if CONFIG["initial_status"] not in self.options:
             raise Problem("项目缺少初始状态")
+        closure = p.get("closure") or {}
+        self.closure_options = {x["name"]: x["id"] for x in closure.get("options", [])}
+        if (not closure.get("id") or closure["id"] == self.field
+                or not {CLOSED_OPTION, OPEN_OPTION} <= self.closure_options.keys()):
+            raise Problem("项目缺少独立的闭环状态单选字段或必要选项")
+        self.closure_field = closure["id"]
 
     def before_write(self):
         # 大批量写入按请求起始时间限速，不自动重放结果未知的 mutation。
@@ -93,11 +103,13 @@ class GitHub:
         return api(f"repos/{self.repo}/issues", self.token, payload)
 
     def item(self, issue):
-        query = """query($id:ID!,$field:String!,$after:String){
+        query = """query($id:ID!,$field:String!,$closure:String!,$after:String){
           node(id:$id){ ... on Issue {
             projectItems(first:50,after:$after,includeArchived:true){
               pageInfo{hasNextPage endCursor}
               nodes{id project{id} isArchived fieldValueByName(name:$field){
+                ... on ProjectV2ItemFieldSingleSelectValue {name}
+              } closure:fieldValueByName(name:$closure){
                 ... on ProjectV2ItemFieldSingleSelectValue {name}
               }}
             }
@@ -106,12 +118,14 @@ class GitHub:
         after = None
         while True:
             rows = self.graph(query, id=issue["node_id"], after=after,
-                              field=CONFIG["status_field"])["node"]["projectItems"]
+                              field=CONFIG["status_field"],
+                              closure=CONFIG["closure_field"])["node"]["projectItems"]
             for row in rows["nodes"]:
                 if row["project"]["id"] == self.project:
-                    return row["id"], (row["fieldValueByName"] or {}).get("name"), row["isArchived"]
+                    return (row["id"], (row["fieldValueByName"] or {}).get("name"),
+                            row["isArchived"], (row["closure"] or {}).get("name"))
             if not rows["pageInfo"]["hasNextPage"]:
-                return None, None, False
+                return None, None, False, None
             after = rows["pageInfo"]["endCursor"]
 
     def add(self, issue):
@@ -122,10 +136,15 @@ class GitHub:
         self.graph(query, p=self.project, i=issue["node_id"])
 
     def initialize(self, item):
+        self._set_option(item, self.field, self.options[CONFIG["initial_status"]])
+
+    def initialize_closure(self, item):
+        self._set_option(item, self.closure_field, self.closure_options[OPEN_OPTION])
+
+    def _set_option(self, item, field, option):
         self.before_write()
         query = """mutation($p:ID!,$i:ID!,$f:ID!,$v:String!){
           updateProjectV2ItemFieldValue(input:{projectId:$p,itemId:$i,fieldId:$f,
             value:{singleSelectOptionId:$v}}){projectV2Item{id}}
         }"""
-        self.graph(query, p=self.project, i=item, f=self.field,
-                   v=self.options[CONFIG["initial_status"]])
+        self.graph(query, p=self.project, i=item, f=field, v=option)
