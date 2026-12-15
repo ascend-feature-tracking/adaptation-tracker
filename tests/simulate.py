@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 from scripts.common import Problem, save, strict_json
-from scripts.export_closed import snapshot
+from scripts.export_closed import Decision, snapshot
 from scripts.receive_pr import process
 
 
@@ -12,6 +12,7 @@ class Memory:
         self.rows = []
         self.items = {}
         self.closures = {}
+        self.closed_keys = set()
         self.fail = None
 
     def issues(self):
@@ -35,8 +36,8 @@ class Memory:
         if self.fail == "add":
             raise Problem("关联响应丢失")
 
-    def initialize_closure(self, item):
-        self.closures[int(item)] = "未闭环"
+    def set_closure(self, item, value):
+        self.closures[int(item)] = value
 
     def initialize(self, item):
         if self.fail == "before":
@@ -58,7 +59,10 @@ if __name__ == "__main__":
     assert len(gh.rows) == 1
     assert gh.closures[1] == "未闭环"
     gh.closures[1] = "已闭环"
-    state, errors = snapshot(gh, dict(schema_version=1, generated_at="2025-01-01T00:00:00Z", items={}))
+    assert process(raw, lambda: gh)["result"] == "existing"
+    empty = dict(schema_version=1, generated_at="2025-01-01T00:00:00Z", items={})
+    state, errors = snapshot(gh, empty, Decision(strict_json(raw)["tracking_key"], "1", "已闭环"))
+    gh.closed_keys = set(state["items"])
     assert not errors and strict_json(raw)["tracking_key"] in state["items"]
     assert process(raw, lambda: gh)["result"] == "closed"
     print("隔离演练通过，创建、初始化、复用、闭环及回执均符合预期")

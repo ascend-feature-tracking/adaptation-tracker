@@ -91,7 +91,7 @@ def issue_payload(data):
 待补充
 
 ### 闭环操作
-在 Project 的「闭环状态」选择「已闭环」即可确认，选择「未闭环」即可撤销。Status 独立记录进度。
+由白名单成员在本 Issue 单独评论 `/闭环` 或 `/撤销闭环`。看板「闭环状态」仅显示结果，直接修改无效。
 """
     if len(body.encode("utf-8")) > 65000:
         raise Problem("Issue 正文过长，请精简雷达摘要")

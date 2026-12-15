@@ -9,7 +9,7 @@
 | 手工补录、管理进度或处理阻塞 | [新建适配 Issue](https://github.com/ascend-feature-tracking/adaptation-tracker/issues/new?template=adaptation.yml) · [协作规范](docs/workflow.md) |
 | 核实正式权限，不创建任务 | 在接收工作流选择 main，粘贴[请求示例](examples/tracking-request.json)，同时勾选 `simulate` 和 `verify_access` |
 | 排查标识重复或项目失联 | [执行巡检](https://github.com/ascend-feature-tracking/adaptation-tracker/actions/workflows/check-consistency.yml) |
-| 发布项目闭环状态 | [闭环操作](docs/workflow.md#闭环操作) · [导出工作流](https://github.com/ascend-feature-tracking/adaptation-tracker/actions/workflows/export-closed.yml) · [当前快照](data/closed-results.json) |
+| 确认或撤销闭环 | [闭环操作](docs/workflow.md#闭环操作) · [闭环工作流](https://github.com/ascend-feature-tracking/adaptation-tracker/actions/workflows/export-closed.yml) · [当前快照](data/closed-results.json) |
 
 **示例仅用于演练。** 省略两个开关即为正式请求。演练回执有 `simulation-` 前缀，个人仓库必须忽略。
 
@@ -17,7 +17,7 @@
 
 - [个人雷达](https://github.com/yinxiaoyun-tech/get-feature2) 采集上游、评分并选择候选。组织侧只接收一次性快照，重试保留人工编辑。
 - 本仓库管理开发优先级、人员、计划、阻塞、技术方案和验收。这些内容仅留在组织内。
-- 对接只使用请求、回执和闭环快照。个人仓库主动读取结果，组织侧无需个人仓库写权限。在项目的「闭环状态」选择「已闭环」即可确认，改回「未闭环」即可撤销。原 Status 独立记录开发进度。
+- 对接只使用请求、回执和闭环快照。个人仓库主动读取结果，组织侧无需个人仓库写权限。白名单成员在对应 Issue 单独评论 `/闭环` 或 `/撤销闭环`，以 main 快照为准。看板的「闭环状态」仅显示结果。原 Status 独立记录开发进度。
 
 ## 自动化与权限
 
@@ -26,7 +26,7 @@
 | `receive-batch.yml` | 手动或 API | 从指定 inbox 提交读取请求，每批一次初始化，逐条立项并上传统一回执 |
 | `receive-pr.yml` | 手动或 API | 正式模式申请 Issues、组织 Projects 读写。创建或复用任务，上传回执 |
 | `check-consistency.yml` | 每天 22:37 或手动 | 只读，发现异常时失败并指出组织内 Issue 编号 |
-| `export-closed.yml` | 每天 23:17 或手动 | App 只读，仓库自带令牌只负责提交快照 |
+| `export-closed.yml` | 新评论指令、每天 23:17 或手动 | 仅授权指令可以发布快照。App 读取 Issue 并同步项目闭环字段，手动和定时运行只校正看板 |
 | `test.yml` | push（排除 inbox）、PR 或手动 | 离线测试，不需要 App 私钥 |
 
 四个业务工作流只在 main 执行，共用同一个并发队列。定时任务可能延迟，以 Actions 实际运行结果为准。

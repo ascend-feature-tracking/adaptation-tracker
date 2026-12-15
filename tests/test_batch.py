@@ -67,10 +67,11 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(self.send()[0]["result"], "existing")
         self.assertEqual(len(self.gh.rows), 2)
 
-    def test_mixed_closures_follow_project_option(self):
+    def test_mixed_closures_ignore_board_edits(self):
         self.extend(2)
         self.assertEqual([row["result"] for row in self.send()], ["created", "created"])
-        self.gh.closures[1] = "已闭环"
+        self.gh.closed_keys.add(self.doc["items"][0]["tracking_key"])
+        self.gh.closures[2] = "已闭环"
         self.gh.items[2] = "已覆盖"
         self.assertEqual([row["result"] for row in self.send()], ["closed", "existing"])
 

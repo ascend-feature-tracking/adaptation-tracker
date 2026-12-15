@@ -2,10 +2,11 @@
 import json
 import os
 import time
+from functools import cached_property
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from .common import CLOSED_OPTION, CONFIG, OPEN_OPTION, Problem
+from .common import CLOSED, CLOSED_OPTION, CONFIG, OPEN_OPTION, Problem, strict_json, validate
 
 
 class RateLimited(Problem):
@@ -68,7 +69,7 @@ class GitHub:
             raise Problem("项目缺少初始状态")
         closure = p.get("closure") or {}
         self.closure_options = {x["name"]: x["id"] for x in closure.get("options", [])}
-        if (not closure.get("id") or closure["id"] == self.field
+        if (closure.get("id") != CONFIG["closure_field_id"] or closure["id"] == self.field
                 or not {CLOSED_OPTION, OPEN_OPTION} <= self.closure_options.keys()):
             raise Problem("项目缺少独立的闭环状态单选字段或必要选项")
         self.closure_field = closure["id"]
@@ -138,8 +139,14 @@ class GitHub:
     def initialize(self, item):
         self._set_option(item, self.field, self.options[CONFIG["initial_status"]])
 
-    def initialize_closure(self, item):
-        self._set_option(item, self.closure_field, self.closure_options[OPEN_OPTION])
+    @cached_property
+    def closed_keys(self):
+        # 串行接收批次只读取一次 main 上的正式结论，不能信任可编辑的项目列。
+        state = validate("closed-results", strict_json(CLOSED.read_text("utf-8")))
+        return frozenset(state["items"])
+
+    def set_closure(self, item, value):
+        self._set_option(item, self.closure_field, self.closure_options[value])
 
     def _set_option(self, item, field, option):
         self.before_write()
