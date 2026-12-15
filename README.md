@@ -26,7 +26,7 @@
 | `receive-batch.yml` | 手动或 API | 从指定 inbox 提交读取请求，每批一次初始化，逐条立项并上传统一回执 |
 | `receive-pr.yml` | 手动或 API | 正式模式申请 Issues、组织 Projects 读写。创建或复用任务，上传回执 |
 | `check-consistency.yml` | 每天 22:37 或手动 | 只读，发现异常时失败并指出组织内 Issue 编号 |
-| `export-closed.yml` | 新评论指令、每天 23:17 或手动 | 仅授权指令可以发布快照。App 读取 Issue 并同步项目闭环字段，手动和定时运行只校正看板 |
+| `export-closed.yml` | 新评论指令、每周一 23:17 或手动 | 仅授权指令可以发布快照。App 读取 Issue 并同步项目闭环字段，手动和定时运行只校正看板 |
 | `test.yml` | push（排除 inbox）、PR 或手动 | 离线测试，不需要 App 私钥 |
 
 四个业务工作流只在 main 执行，共用同一个并发队列。定时任务可能延迟，以 Actions 实际运行结果为准。
