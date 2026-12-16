@@ -24,7 +24,7 @@
 
 ## 2. 从真实日报投影请求
 
-读取同一天的 `reports/YYYY-MM-DD/analysis.json` 和 `capture.json`。只取白名单字段。按 `(repo, number)` 联合查找，禁止按数组位置或单独的 PR 编号匹配。找不到匹配项、重复匹配或来源冲突时请停止并提示复核。
+读取对接方自己仓库中同一天的 `reports/YYYY-MM-DD/analysis.json` 和 `capture.json`。只取白名单字段。按 `(repo, number)` 联合查找，禁止按数组位置或单独的 PR 编号匹配。找不到匹配项、重复匹配或来源冲突时请停止并提示复核。
 
 | 请求字段 | 取值规则 |
 | --- | --- |
@@ -38,7 +38,7 @@
 | `analysis.adaptation_priority` | 只取 state、score、max_score、reason。保留 pending、excluded 等原始状态。score 可缺失、为 null 或 0 至 10 的数字。仅当 performance.grade 为「无直接收益」或「负收益」时下限为 -7，0 是有效分数。若提供 max_score 则使用 10 |
 | `baseline` | 从 analysis 根级 baseline 取 ascend_main_sha、paired_vllm_sha，使用完整 40 位小写 SHA |
 
-必填顶层字段为 schema_version、request_id、tracking_key、source。analysis、baseline 和各可选评估字段缺失时可直接省略。完整接口以 Schema 为准。不要复制 owner、blockers、status_history、原始上游正文、diff 或其他内部字段。查看 [Python 映射示例](../scripts/report_request.py)，该模块仅构造和检查请求，不发送。
+必填顶层字段为 schema_version、request_id、tracking_key、source。analysis、baseline 和各可选评估字段缺失时可直接省略。完整接口以 Schema 为准。不要复制 owner、blockers、status_history、原始上游正文、diff 或其他内部字段。可用 [离线校验脚本](../scripts/check_requests.py) 检查请求文件是否符合本仓库的校验逻辑；该脚本不联网，也不读取对接方仓库的文件。
 
 ## 3. Git 批量投递
 

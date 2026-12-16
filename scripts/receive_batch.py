@@ -52,13 +52,8 @@ def read_blob(batch, sha, count, token):
         return git("cat-file", "blob", obj)
 
 
-def decode(raw, batch, sha, count):
-    check_inputs(batch, sha, count)
-    if len(raw) > MAX_BYTES:
-        raise Problem("批次文件过大")
-    doc = validate("batch-request", strict_json(raw.decode("utf-8")))
-    if doc["batch_id"] != batch or len(doc["items"]) != int(count):
-        raise Problem("批次标识或数量不匹配")
+def check_items(doc):
+    """批次内的请求标识必须有效且不重复。"""
     keys, ids = set(), set()
     for row in doc["items"]:
         key, uid = row.get("tracking_key"), row.get("request_id")
@@ -66,6 +61,17 @@ def decode(raw, batch, sha, count):
             raise Problem("请求标识无效或重复")
         keys.add(key)
         ids.add(uid.lower())
+    return doc["items"]
+
+
+def decode(raw, batch, sha, count):
+    check_inputs(batch, sha, count)
+    if len(raw) > MAX_BYTES:
+        raise Problem("批次文件过大")
+    doc = validate("batch-request", strict_json(raw.decode("utf-8")))
+    if doc["batch_id"] != batch or len(doc["items"]) != int(count):
+        raise Problem("批次标识或数量不匹配")
+    check_items(doc)
     return doc
 
 

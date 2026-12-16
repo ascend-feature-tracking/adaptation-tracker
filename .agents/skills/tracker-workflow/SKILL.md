@@ -5,11 +5,11 @@ description: 维护 adaptation-tracker 组织端接收、Issue 与 Project 状�
 
 # 组织侧适配工作流
 
-在包含 `config/repositories.json` 和 `scripts/receive_batch.py` 的 adaptation-tracker 仓库根目录运行命令。个人侧选择或提交上游 PR、查询批次、同步结果时使用 get-feature2 的 `$adaptation-tracking`。
+在包含 `config/repositories.json` 和 `scripts/receive_batch.py` 的 adaptation-tracker 仓库根目录运行命令。个人侧的选择、发送和结果接收由对接方仓库自行负责，本仓库不读取其文件，也不依赖其技能。
 
 - 核对接收与回执时先读 [数据接口](../../../docs/data-interface.md)，追踪 `scripts/receive_batch.py`、`scripts/receive_pr.py` 与相应工作流。以 `仓库#编号` 区分上游 PR，核对批次、提交及请求标识，复用已有 Issue 时保留人工编辑。
 - 核对项目状态、巡检或闭环时先读 [协作规范](../../../docs/workflow.md) 和 `config/repositories.json`，检查对应脚本与工作流。只允许白名单成员新发 Issue 评论 `/闭环` 或 `/撤销闭环` 确认和撤销。main 快照决定回执和看板显示，直接改项目字段无效。仅导出闭环标记、时间及显式撤销，不把私钥、人员、排期、阻塞等内部信息带到个人雷达。
-- 变更接口时同步核对 `schemas/`、`examples/`、`docs/data-interface.md`、双方解析逻辑和测试。默认用离线测试验证。演练回执不能作为真实立项证据。仅在用户授权对应操作时触发正式流程。
+- 变更接口时同步核对 `schemas/`、`examples/`、`docs/data-interface.md`、本仓库的解析逻辑和测试；对接方只依据这些已发布文件调整。默认用离线测试验证。演练回执不能作为真实立项证据。仅在用户授权对应操作时触发正式流程。
 
 ## 本地验收
 
@@ -19,8 +19,8 @@ description: 维护 adaptation-tracker 组织端接收、Issue 与 Project 状�
 .\.venv\Scripts\python.exe -m unittest discover -s tests
 ```
 
-跨仓库检查时，将下例日期替换为所需日报日期。此命令只校验投影，不发送请求。
+接口自检只读取传入的请求文件，不联网、不发送请求。兼容性检查时，把对接方导出的请求文件路径传给同一命令。
 
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.report_request '..\get-feature2\reports\2026-12-09'
+.\.venv\Scripts\python.exe -m scripts.check_requests examples/tracking-request.json examples/batch-request.json
 ```

@@ -1,11 +1,16 @@
+import io
 import json
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 from copy import deepcopy
+from pathlib import Path
 from unittest.mock import Mock
 from uuid import uuid4
 
 import yaml
 
+from scripts import check_requests
 from scripts.common import Problem, ROOT, check_request, validate
 from scripts.manage_project import RateLimited
 from scripts.receive_batch import decode, process_batch
@@ -102,3 +107,43 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(set(flow["on"]), {"workflow_dispatch"})
         self.assertIn("refs/heads/main", flow["jobs"]["run"]["if"])
         self.assertIn("inbox", workflow("test")["on"]["push"]["branches-ignore"])
+
+
+class RequestFileTests(unittest.TestCase):
+    def setUp(self):
+        self.single = example("tracking-request")
+        self.doc = example("batch-request")
+
+    def check(self, doc):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "request.json"
+            path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            return check_requests.check(path)
+
+    def test_examples_and_larger_batch_pass(self):
+        self.assertEqual(check_requests.check(ROOT / "examples/tracking-request.json"), 1)
+        self.assertEqual(check_requests.check(ROOT / "examples/batch-request.json"), 1)
+        row = deepcopy(self.doc["items"][0])
+        row.update(request_id=str(uuid4()), tracking_key="sgl-project/sglang#51065")
+        row["source"].update(repo="sgl-project/sglang", number=51065,
+                             url="https://github.com/sgl-project/sglang/pull/51065")
+        self.assertEqual(self.check(dict(self.doc, items=self.doc["items"] + [row])), 2)
+
+    def test_rejects_what_the_receiver_rejects(self):
+        for change in [dict(tracking_key="sgl-project/sglang#1"), dict(owner="private"),
+                       dict(source=dict(self.single["source"], url="https://malicious.invalid"))]:
+            with self.assertRaises(Problem):
+                self.check(self.single | change)
+        for change in [dict(batch_id="613CB6A3-fc06-46b8-a73e-2cc4bb7f0d83"), dict(items=[]),
+                       dict(items=self.doc["items"] * 2), dict(extra=True)]:
+            with self.assertRaises(Problem):
+                self.check(self.doc | change)
+        self.assertEqual(self.check(self.doc), 1)
+
+    def test_command_line_totals_and_unreadable_file(self):
+        files = [str(ROOT / "examples/tracking-request.json"), str(ROOT / "examples/batch-request.json")]
+        with redirect_stdout(io.StringIO()) as out:
+            check_requests.main(files)
+        self.assertEqual(out.getvalue().strip(), "通过 2 条请求")
+        with self.assertRaises(SystemExit):
+            check_requests.main([str(ROOT / "examples/missing.json")])

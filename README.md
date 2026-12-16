@@ -43,7 +43,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 $env:PAYLOAD = Get-Content -Raw -Encoding utf8 examples/tracking-request.json
 .\.venv\Scripts\python.exe -m tests.simulate
-.\.venv\Scripts\python.exe -m scripts.report_request '..\get-feature2\reports\2026-12-09'
+.\.venv\Scripts\python.exe -m scripts.check_requests examples/tracking-request.json examples/batch-request.json
 ```
 
-最后一步是可选的本地兼容性检查，只读取指定日期的日报。演练生成的根目录回执由 Git 忽略。提交前同步 main，避免与自动导出提交冲突。修改接口时同步更新 Schema、示例、测试和对接文档。
+最后一步是离线接口自检，只读取仓库内的示例请求，不联网。兼容性检查时，把对接方导出的请求文件路径传给同一命令，本仓库不读取对接方仓库的文件。演练生成的根目录回执由 Git 忽略。提交前同步 main，避免与自动导出提交冲突。修改接口时同步更新 Schema、示例、测试和对接文档。
