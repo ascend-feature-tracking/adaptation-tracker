@@ -1,6 +1,12 @@
 {
-  "generated_at": "2026-12-15T10:20:39+08:00",
-  "items": {},
+  "generated_at": "2026-12-18T18:24:42+08:00",
+  "items": {
+    "vllm-project/vllm#73112": {
+      "closed_at": "2026-12-18T18:24:42+08:00",
+      "status": "已闭环",
+      "updated_at": "2026-12-18T18:24:42+08:00"
+    }
+  },
   "revoked_keys": [],
   "schema_version": 1
 }
