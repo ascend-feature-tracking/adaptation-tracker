@@ -1,6 +1,11 @@
 {
-  "generated_at": "2026-12-18T18:24:42+08:00",
+  "generated_at": "2026-12-18T18:25:50+08:00",
   "items": {
+    "vllm-project/vllm#71322": {
+      "closed_at": "2026-12-18T18:25:50+08:00",
+      "status": "已闭环",
+      "updated_at": "2026-12-18T18:25:50+08:00"
+    },
     "vllm-project/vllm#73112": {
       "closed_at": "2026-12-18T18:24:42+08:00",
       "status": "已闭环",
