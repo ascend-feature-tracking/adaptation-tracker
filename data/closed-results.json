@@ -1,6 +1,11 @@
 {
-  "generated_at": "2026-12-18T18:25:50+08:00",
+  "generated_at": "2026-12-18T18:26:30+08:00",
   "items": {
+    "sgl-project/sglang#55646": {
+      "closed_at": "2026-12-18T18:26:30+08:00",
+      "status": "已闭环",
+      "updated_at": "2026-12-18T18:26:30+08:00"
+    },
     "vllm-project/vllm#71322": {
       "closed_at": "2026-12-18T18:25:50+08:00",
       "status": "已闭环",
