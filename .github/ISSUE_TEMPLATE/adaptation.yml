@@ -70,6 +70,6 @@ body:
     id: field-9
     attributes:
       label: 实际适配记录
-      description: 方案、关联 Ascend PR、验收证据、阻塞与计划
+      description: 记录此 PR 的适配过程：方案、改动、验证结果、关联 PR 和遗留问题
     validations:
       required: false

@@ -77,7 +77,7 @@ def issue_payload(data):
 ## 适配处理记录
 
 ### 实际适配记录
-待补充（方案、关联 Ascend PR、验收证据、阻塞与计划）
+待补充（方案、改动、验证结果、关联 PR 和遗留问题）
 """
     if len(body.encode("utf-8")) > 65000:
         raise Problem("Issue 正文过长，请精简雷达摘要")
