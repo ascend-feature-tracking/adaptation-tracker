@@ -74,13 +74,10 @@ def issue_payload(data):
 - Ascend main {safe(base.get('ascend_main_sha'))}
 - 配套 vLLM {safe(base.get('paired_vllm_sha'))}
 
-## 人工维护区
+## 适配处理记录
 
 ### 实际适配记录
 待补充（方案、关联 Ascend PR、验收证据、阻塞与计划）
-
-## 闭环操作
-由白名单成员在本 Issue 单独评论 `/闭环` 或 `/撤销闭环`。看板「闭环状态」仅显示结果，直接修改无效。
 """
     if len(body.encode("utf-8")) > 65000:
         raise Problem("Issue 正文过长，请精简雷达摘要")

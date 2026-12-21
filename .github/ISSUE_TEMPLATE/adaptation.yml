@@ -64,8 +64,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        ## 人工维护区
-        以下由团队人工维护。排期和开发优先级请在项目内确定。
+        ## 适配处理记录
+        以下由团队维护，记录适配处理过程。排期和开发优先级请在项目内确定。
   - type: textarea
     id: field-9
     attributes:
@@ -73,8 +73,3 @@ body:
       description: 方案、关联 Ascend PR、验收证据、阻塞与计划
     validations:
       required: false
-  - type: markdown
-    attributes:
-      value: |
-        ## 闭环操作
-        由白名单成员在本 Issue 单独评论 `/闭环` 或 `/撤销闭环`。看板「闭环状态」仅显示结果，直接修改无效。
