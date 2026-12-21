@@ -65,7 +65,7 @@ class TrackerTests(unittest.TestCase):
                 if path.stem != "test":
                     self.assertEqual(doc["concurrency"], {"group": "tracker-operations", "queue": "max"})
             else:
-                self.assertEqual(len([x for x in doc["body"] if "id" in x]), 13)
+                self.assertEqual(len([x for x in doc["body"] if "id" in x]), 10)
 
     def test_first_then_duplicate_and_closed_issue(self):
         self.assertEqual(self.send()["result"], "created")
