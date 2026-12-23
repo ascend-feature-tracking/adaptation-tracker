@@ -39,6 +39,18 @@ def api(path, token=None, body=None):
         raise Problem("GitHub 响应异常，请稍后重试") from None
 
 
+def list_issues(repo, token):
+    """The records publisher needs only Issues read access, no Project token."""
+    page = 1
+    while True:
+        path = f"repos/{repo}/issues?state=all&sort=created&direction=asc&per_page=100&page={page}"
+        batch = api(path, token)
+        yield from (x for x in batch if "pull_request" not in x)
+        if len(batch) < 100:
+            return
+        page += 1
+
+
 class GitHub:
     def __init__(self):
         self.repo = CONFIG["tracker"]
@@ -90,14 +102,7 @@ class GitHub:
         return res["data"]
 
     def issues(self):
-        page = 1
-        while True:
-            path = f"repos/{self.repo}/issues?state=all&sort=created&direction=asc&per_page=100&page={page}"
-            batch = api(path, self.token)
-            yield from (x for x in batch if "pull_request" not in x)
-            if len(batch) < 100:
-                return
-            page += 1
+        return list_issues(self.repo, self.token)
 
     def create(self, payload):
         self.before_write()

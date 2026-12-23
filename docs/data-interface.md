@@ -1,6 +1,6 @@
 # 个人雷达与组织追踪仓库的接口约定
 
-本页用于开发个人仓库侧的发送和拉取功能。组织仓库已提供接收工作流和闭环文件。个人侧只为人工选中的 PR 调用接口，不要把整个日报自动立项。
+本页用于开发个人仓库侧的发送和拉取功能。组织仓库提供接收工作流、闭环和实际适配记录两份独立快照。个人侧只为人工选中的 PR 立项，不要把整个日报自动立项。
 
 | 方向 | 文件与约束 | 传输方式 |
 | --- | --- | --- |
@@ -9,6 +9,7 @@
 | 个人 → 组织 | [tracking-request.json](../examples/tracking-request.json) · [Schema](../schemas/tracking-request.schema.json) | 兼容旧版，每个 PR 一次 workflow_dispatch，将 JSON 序列化为 payload 字符串 |
 | 组织 → 个人 | [tracking-receipt.json](../examples/tracking-receipt.json) · [Schema](../schemas/tracking-receipt.schema.json) | 在对应运行下下载 Artifact 压缩包 |
 | 组织 → 个人 | [closed-results.json](../examples/closed-results.json) · [Schema](../schemas/closed-results.schema.json) | 定时从 main 读取 [data/closed-results.json](../data/closed-results.json) |
+| 组织 → 个人 | [adaptation-records.json](../examples/adaptation-records.json) · [Schema](../schemas/adaptation-records.schema.json) | 从 main 读取 [data/adaptation-records.json](../data/adaptation-records.json) |
 
 以上文件均为 UTF-8、JSON Schema Draft 2020-12、`schema_version: 1`。示例中的时间、PR 和 SHA 仅用于说明。未知版本、未知字段、重复 JSON 键和不符合规则的输入应拒绝处理。
 
@@ -16,7 +17,7 @@
 
 在个人侧受信任的后台或工作流里调用 API。为调用方单独申请只作用于组织仓库 `ascend-feature-tracking/adaptation-tracker` 的凭证。触发需要 **Actions 读写**，查询运行和下载回执需要 **Actions 读**，拉取闭环文件需要 **Contents 读**。只拉取结果时可单独分配 Contents 只读凭证。调用方无需 Issues 或组织 Projects 权限。
 
-个人仓库自带的 GITHUB_TOKEN 通常只覆盖本仓库。不要向个人仓库复制组织 App 私钥或本机管理员凭证。GitHub 的仓库级权限无法把 Actions 写权限限定到单一工作流，Contents 读权限也不限单个文件。限制密钥使用者和可调用的工作流，切勿将凭证放在 GitHub Pages、浏览器脚本、公共日志或不受信任的 PR 运行中。个人侧只消费以下三类数据，不抓取组织的 Issue、Project、工作流日志或其他文件。
+个人仓库自带的 GITHUB_TOKEN 通常只覆盖本仓库。不要向个人仓库复制组织 App 私钥或本机管理员凭证。GitHub 的仓库级权限无法把 Actions 写权限限定到单一工作流，Contents 读权限也不限单个文件。限制密钥使用者和可调用的工作流，切勿将凭证放在 GitHub Pages、浏览器脚本、公共日志或不受信任的 PR 运行中。个人侧只使用上表的请求、回执和两份快照，不抓取组织的 Issue、Project、工作流日志或其他文件。
 
 接口根地址为 `https://api.github.com/repos/ascend-feature-tracking/adaptation-tracker`。所有请求通过 HTTPS 在运行时注入认证头，设置 `X-GitHub-Api-Version: 2026-03-10` 和有效的 User-Agent。除读取原始文件外，使用 `Accept: application/vnd.github+json`。不记录认证头、签名下载地址或原始响应中的私有链接。
 
@@ -108,12 +109,22 @@ encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
 
 组织侧在白名单成员的 Issue 指令通过后发布，个人侧随后即可同步。每周一北京时间 23:17 或手动运行仅将已发布结果写回看板。项目确认与撤销操作见[协作规范](workflow.md)。
 
-## 6. 个人侧验收清单
+## 6. 消费实际适配记录
+
+同一次同步用 Contents 只读权限调用 `GET /contents/data/adaptation-records.json?ref=main`，请求头与闭环文件相同。组织侧[授权发布](workflow.md#发布实际适配记录)后即可拉取，不依赖立项回执和闭环标记。
+
+- 必填字段为 `schema_version: 1`、`generated_at`、`items`、`revoked_keys`。以规范的 `仓库#编号` 匹配所有归档。每条记录仅有非空的 `markdown`（最多 16000 字符）和 `updated_at`（本次内容发布时间）。时间必须带时区，记录时间不得晚于快照时间。
+- 按第 5 节的版本、时间、显式撤销和原子替换规则独立合并。缺项、空快照、404 和读取失败保留旧记录。拒绝同一时刻内容冲突、闭环文件混用、已撤回记录过期重放。记录撤回只移除展示内容，撤销闭环也不移除记录。
+- 仅展示通过公开内容检查的文本。支持粗体、行内代码、列表、只读验收框及公开 GitHub 链接。允许 vllm-project/vllm、vllm-project/vllm-ascend、sgl-project/sglang 下的 PR、Issue、提交及源码链接。拒绝 HTML、图片、私有链接、人员和排期等敏感内容。以纯文本节点拼装，禁止直接插入 HTML。
+- 独立缓存记录并按键合并到看板，不回写到外发的 `analysis.adaptation_record`。记录的有无不改变追踪状态、评分、闭环或验收结果。
+
+## 7. 个人侧验收清单
 
 - [ ] 同号不同仓库、缺少评估字段、空分和零分均正确处理。
 - [ ] 演练与正式回执隔离，两个并发请求按各自运行 ID 匹配。
 - [ ] 缺回执、失败回执、错误标识和超时不会误报成功。
 - [ ] 授权闭环、旧版详细结论、显式撤销、重新闭环与旧快照回放均通过测试。
+- [ ] 技术记录在闭环前后可独立新增、更新、撤回和重新发布。原有计划与复核历史保持不变。
 - [ ] 在公开 Pages 的网络请求和静态文件中检查无凭证、无组织内部详情。
 
 GitHub API 参考包括[触发工作流](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)、[列出和下载 Artifact](https://docs.github.com/en/rest/actions/artifacts)、[读取仓库文件](https://docs.github.com/en/rest/repos/contents#get-repository-content)和[并发队列](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)。

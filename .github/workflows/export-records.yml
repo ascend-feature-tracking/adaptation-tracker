@@ -1,0 +1,53 @@
+name: 发布实际适配记录
+on:
+  issues:
+    types: [edited]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 预检、发布已核对可公开的技术记录或撤回指定记录
+        type: choice
+        options: [preview, publish, withdraw]
+        default: preview
+        required: true
+      keys:
+        description: 上游仓库全名#编号，多个用英文逗号分隔。all 批量预检或发布，不恢复已撤回项
+        type: string
+        default: all
+        required: true
+permissions:
+  contents: write
+  issues: read
+concurrency:
+  group: tracker-operations
+  queue: max
+jobs:
+  publish:
+    if: >-
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      (github.event.sender.id == 83869254 || github.event.sender.id == 68759498) &&
+      (github.event_name == 'workflow_dispatch' || github.event.changes.body != null)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: 核验授权并提取技术记录
+        env:
+          TRACKER_TOKEN: ${{ github.token }}
+        run: python -m scripts.export_records
+      - name: 仅提交技术记录快照
+        if: github.event_name == 'issues' || inputs.action != 'preview'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- data/adaptation-records.json
+          if ! git diff --cached --quiet; then
+            git commit -m '更新已授权的适配记录快照'
+            git push origin HEAD:main
+          fi

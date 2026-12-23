@@ -1,0 +1,140 @@
+"""No network or live issue data. Exercise both automatic and manual templates."""
+import io
+import json
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+import yaml
+
+from scripts import export_records as records
+from scripts.common import CONFIG, ROOT, Problem
+from scripts.create_issue import issue_payload
+
+A = "vllm-project/vllm#42"
+B = "sgl-project/sglang#42"
+T0 = "2025-01-01T00:00:00Z"
+T1 = "2025-01-02T00:00:00Z"
+T2 = "2025-01-03T00:00:00Z"
+T3 = "2025-01-04T00:00:00Z"
+EMPTY = dict(schema_version=1, generated_at=T0, items={}, revoked_keys=[])
+NOTE = ("**实际适配方案**\n复用接口。\n\n**验收清单**\n- [x] 核对范围\n- [ ] 实测\n\n"
+        "**关联的 Ascend 适配 PR**\n[PR](https://github.com/vllm-project/vllm-ascend/pull/42)\n\n"
+        "**阻塞及依赖**\n目标设备尚待验证。")
+
+
+def issue(key=A, text=NOTE, number=1):
+    body = f"<!-- adaptation-tracker:v1 {key} -->\n## 雷达快照\n原始建议\n## 适配处理记录\n### 实际适配记录\n{text}\n"
+    return dict(number=number, body=body, id=number)
+
+
+class RecordTests(unittest.TestCase):
+    def setUp(self):
+        output = io.StringIO()
+        ctx = redirect_stdout(output)
+        ctx.__enter__()
+        self.addCleanup(ctx.__exit__, None, None, None)
+        self.output = output
+        self.actor = CONFIG["record_operator_ids"][0]
+        self.event = dict(sender=dict(id=self.actor, type="User"), repository={"full_name": CONFIG["tracker"]},
+                          inputs={"action": "preview", "keys": "all"})
+        self.env = dict(GITHUB_REPOSITORY=CONFIG["tracker"], GITHUB_ACTOR_ID=str(self.actor),
+                        GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_RUN_ATTEMPT="1")
+
+    def test_extract_scope_and_placeholders(self):
+        req = json.loads((ROOT / "examples/tracking-request.json").read_text("utf8"))
+        self.assertFalse(records.extract(issue_payload(req)["body"]))
+        for text in ("", "_No response_", "待补充（方案、关联 Ascend PR、验收证据、阻塞与计划）"):
+            self.assertFalse(records.extract(issue(text=text)["body"]))
+        manual = f"### 唯一追踪标识\n\n{B}\n### 实际适配记录\n\n{NOTE}\n### 其余字段\n内部信息"
+        result = records.export(EMPTY, [issue(), dict(body=manual.replace("\n", "\r\n"), number=3)],
+                                "publish", None, T1)
+        self.assertEqual(set(result["items"]), {A, B})
+        for item in result["items"].values():
+            self.assertEqual(item, dict(markdown=NOTE, updated_at=T1))
+        with self.assertRaises(Problem):
+            records.extract(manual + "\n### 实际适配记录\n重复")
+        with self.assertRaises(Problem):
+            records.export(EMPTY, [issue(), issue(number=2)], "publish", None, T1)
+
+    def test_public_subset_and_no_body_in_logs(self):
+        for bad in ("负责人 某人", "排期未定", "内部记录", "@user", "secret=demo", "<script>",
+                    "![图](https://example.org)", "http://example.org", "[x](javascript:alert)",
+                    "https://github.com/ascend-feature-tracking/adaptation-tracker/issues/1",
+                    "https://github.com/vllm-project/vllm/blob/main/../../file",
+                    "https://github.com/vllm-project/vllm/pull/1?query=private", "文" * 16001):
+            with self.subTest(text=bad[:15]):
+                row = issue(text="私密标记\n" + bad)
+                self.assertEqual(records.export(EMPTY, [row], "publish", None, T1), EMPTY)
+                with self.assertRaises(Problem):
+                    records.export(EMPTY, [row], "publish", {A}, T1)
+        self.assertNotIn("私密标记", self.output.getvalue())
+        self.assertIn("允许范围以外的链接", self.output.getvalue())
+        self.assertIn("敏感信息", self.output.getvalue())
+        self.assertIsNone(records.publication_problem("https://github.com/sgl-project/sglang/blob/main/x.py#L12-L50"))
+        self.assertIsNone(records.publication_problem("https://github.com/vllm-project/vllm/pull/1/commits/" + "a"*40))
+
+    def test_idempotence_withdrawal_and_targeted_republication(self):
+        published = records.export(EMPTY, [issue()], "publish", None, T1)
+        for rows in ([], [issue()], [issue(text="待补充")], [issue(text="排期")]):
+            self.assertEqual(records.export(published, rows, "publish", None, T2), published)
+        with self.assertRaises(Problem):
+            records.export(published, [issue(text="新内容")], "publish", None, T0)
+        withdrawn = records.export(published, [], "withdraw", {A}, T2)
+        self.assertEqual(withdrawn["items"], {})
+        self.assertEqual(withdrawn["revoked_keys"], [A])
+        self.assertEqual(records.export(withdrawn, [issue()], "publish", None, T3), withdrawn)
+        restored = records.export(withdrawn, [issue()], "publish", {A}, T3)
+        self.assertEqual(restored["items"][A]["updated_at"], T3)
+        self.assertFalse(restored["revoked_keys"])
+        with self.assertRaises(Problem):
+            records.checked(restored | {"revoked_keys": [A]})
+
+    def test_authorization_and_workflow(self):
+        self.assertEqual(records.authorize(self.event, self.env), ("preview", None))
+        self.event["inputs"] = {"action": "publish", "keys": f"{A}, {B}"}
+        self.assertEqual(records.authorize(self.event, self.env), ("publish", {A, B}))
+        for env in (dict(GITHUB_ACTOR_ID="1"), dict(GITHUB_RUN_ATTEMPT="2"),
+                    dict(GITHUB_REF="refs/heads/other"), dict(GITHUB_EVENT_NAME="issue_comment")):
+            with self.assertRaises(Problem):
+                records.authorize(self.event, self.env | env)
+        for keys in ("all", "foo/bar#1", "sgl-project/sglang#01", "sgl-project/sglang#9999999999"):
+            with self.assertRaises(Problem):
+                records.authorize(self.event | dict(inputs=dict(action="withdraw", keys=keys)), self.env)
+        workflow = yaml.load((ROOT / ".github/workflows/export-records.yml").read_text("utf8"), Loader=yaml.BaseLoader)
+        for actor in CONFIG["record_operator_ids"]:
+            self.assertIn(f"sender.id == {actor}", workflow["jobs"]["publish"]["if"])
+        self.assertEqual(workflow["permissions"], dict(contents="write", issues="read"))
+        self.assertEqual(workflow["on"]["workflow_dispatch"]["inputs"]["action"]["default"], "preview")
+
+    def test_edit_requires_previously_published_text_and_current_event(self):
+        updated = issue(text="新增技术记录")
+        event = self.event | dict(action="edited", issue=updated, changes={"body": {"from": issue()["body"]}})
+        action, keys = records.authorize(event, self.env | dict(GITHUB_EVENT_NAME="issues"))
+        self.assertEqual((action, keys), ("edit", {A}))
+        self.assertEqual(records.export(EMPTY, [updated], action, keys, T1, event), EMPTY)
+        old = records.export(EMPTY, [issue()], "publish", None, T1)
+        new = records.export(old, [updated], action, keys, T2, event)
+        self.assertEqual(new["items"][A]["markdown"], "新增技术记录")
+        with self.assertRaises(Problem):
+            records.export(old, [issue()], action, keys, T2, event)
+        with self.assertRaises(Problem):
+            records.export(new, [updated], action, keys, T3, event)
+
+    def test_preview_never_writes_and_withdrawal_needs_no_issue_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, event_file = Path(tmp) / "snapshot", Path(tmp) / "event"
+            path.write_text(json.dumps(EMPTY), "utf8")
+            self.env.update(GITHUB_EVENT_PATH=str(event_file), TRACKER_TOKEN="fake")
+            with patch.dict(os.environ, self.env), patch.object(records, "RECORDS", path), \
+                    patch.object(records, "list_issues", return_value=[issue()]) as query, \
+                    patch.object(records, "now", side_effect=[T1, T2, T3]):
+                for mode, expected in (("preview", False), ("publish", True), ("withdraw", False)):
+                    self.event["inputs"].update(action=mode, keys=A)
+                    event_file.write_text(json.dumps(self.event), "utf8")
+                    records.run()
+                    self.assertEqual(A in json.loads(path.read_text("utf8"))["items"], expected)
+                self.assertEqual(query.call_count, 2)

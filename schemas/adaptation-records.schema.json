@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at",
+    "items",
+    "revoked_keys"
+  ],
+  "$defs": {
+    "key": {
+      "type": "string",
+      "pattern": "^(vllm-project/vllm|sgl-project/sglang)#[1-9][0-9]{0,9}$"
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "generated_at": {
+      "$ref": "#/$defs/time"
+    },
+    "items": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/key"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "markdown",
+          "updated_at"
+        ],
+        "properties": {
+          "markdown": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16000
+          },
+          "updated_at": {
+            "$ref": "#/$defs/time"
+          }
+        }
+      }
+    },
+    "revoked_keys": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/key"
+      }
+    }
+  }
+}

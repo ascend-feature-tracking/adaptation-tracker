@@ -6,6 +6,7 @@
   "closure_field": "闭环状态",
   "closure_field_id": "PVTSSF_lADOFeSPY84BvUQvzhtxf0c",
   "closure_operator_ids": [83869254, 68759498],
+  "record_operator_ids": [83869254, 68759498],
   "initial_status": "评估中",
   "sources": {
     "vllm-project/vllm": {
