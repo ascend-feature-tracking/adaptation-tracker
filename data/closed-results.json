@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T11:13:00+08:00",
+  "generated_at": "2026-12-23T11:14:34+08:00",
   "items": {
     "sgl-project/sglang#31604": {
       "closed_at": "2026-12-22T20:49:07+08:00",
@@ -40,11 +40,6 @@
       "closed_at": "2026-12-18T18:33:47+08:00",
       "status": "已闭环",
       "updated_at": "2026-12-18T18:33:47+08:00"
-    },
-    "sgl-project/sglang#52960": {
-      "closed_at": "2026-12-18T18:32:06+08:00",
-      "status": "已闭环",
-      "updated_at": "2026-12-18T18:32:06+08:00"
     },
     "sgl-project/sglang#53736": {
       "closed_at": "2026-12-23T10:12:56+08:00",
@@ -193,6 +188,7 @@
     }
   },
   "revoked_keys": [
+    "sgl-project/sglang#52960",
     "sgl-project/sglang#55472",
     "sgl-project/sglang#55646"
   ],
