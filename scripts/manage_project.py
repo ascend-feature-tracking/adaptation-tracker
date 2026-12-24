@@ -4,6 +4,7 @@ import os
 import time
 from functools import cached_property
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .common import CLOSED, CLOSED_OPTION, CONFIG, OPEN_OPTION, Problem, strict_json, validate
@@ -103,6 +104,17 @@ class GitHub:
 
     def issues(self):
         return list_issues(self.repo, self.token)
+
+    def comments(self, since):
+        page = 1
+        while True:
+            path = (f"repos/{self.repo}/issues/comments?sort=created&direction=asc"
+                    f"&per_page=100&since={quote(since, safe='')}&page={page}")
+            batch = api(path, self.token)
+            yield from batch
+            if len(batch) < 100:
+                return
+            page += 1
 
     def create(self, payload):
         self.before_write()

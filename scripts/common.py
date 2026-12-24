@@ -68,7 +68,7 @@ def validate(name, obj):
         raise Problem("格式校验失败 " + "/".join(map(str, err.schema_path))[:130])
     if name == "closed-results":
         timestamp(obj["generated_at"])
-        if set(obj["items"]).intersection(obj.get("revoked_keys", [])):
+        if set(obj["items"]).intersection(obj["revoked_keys"]):
             raise Problem("闭环与撤销标识冲突")
         for item in obj["items"].values():
             timestamp(item["closed_at"])

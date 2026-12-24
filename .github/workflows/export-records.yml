@@ -1,23 +1,22 @@
 name: 发布实际适配记录
 on:
-  issues:
-    types: [edited]
   workflow_dispatch:
     inputs:
       action:
-        description: 预检、发布已核对可公开的技术记录或撤回指定记录
+        description: 预检、发布、撤回或刷新已发布记录
         type: choice
-        options: [preview, publish, withdraw]
+        options: [preview, publish, withdraw, refresh]
         default: preview
         required: true
       keys:
-        description: 上游仓库全名#编号，多个用英文逗号分隔。all 批量预检或发布，不恢复已撤回项
+        description: 上游仓库全名#编号，多个用英文逗号分隔。all 批量预检、发布或刷新，不恢复已撤回项
         type: string
         default: all
         required: true
+  schedule:
+    - cron: '27 15 * * 1'
 permissions:
   contents: write
-  issues: read
 concurrency:
   group: tracker-operations
   queue: max
@@ -25,8 +24,9 @@ jobs:
   publish:
     if: >-
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
-      (github.event.sender.id == 83869254 || github.event.sender.id == 68759498) &&
-      (github.event_name == 'workflow_dispatch' || github.event.changes.body != null)
+      (github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_dispatch' &&
+         (github.event.sender.id == 83869254 || github.event.sender.id == 68759498)))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -37,12 +37,24 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
+      - name: 获取仅限本仓库的安装令牌
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.TRACKER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TRACKER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-issues: read
+          permission-organization-projects: read
       - name: 核验授权并提取技术记录
         env:
-          TRACKER_TOKEN: ${{ github.token }}
+          TRACKER_TOKEN: ${{ steps.app.outputs.token }}
         run: python -m scripts.export_records
       - name: 仅提交技术记录快照
-        if: github.event_name == 'issues' || inputs.action != 'preview'
+        if: >-
+          github.event_name == 'schedule' ||
+          (github.event_name == 'workflow_dispatch' && inputs.action != 'preview')
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

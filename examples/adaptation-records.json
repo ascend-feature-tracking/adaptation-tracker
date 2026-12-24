@@ -4,6 +4,7 @@
   "items": {
     "vllm-project/vllm#72925": {
       "markdown": "**实际适配方案**\n复用已有接口，补充参数映射。\n\n**验收清单**\n- [x] 对照上游实现\n- [ ] 验证目标设备性能\n\n**关联的 Ascend 适配 PR**\n[示例 PR](https://github.com/vllm-project/vllm-ascend/pull/12345)",
+      "status": "适配中",
       "updated_at": "2026-12-21T00:00:00+08:00"
     }
   },

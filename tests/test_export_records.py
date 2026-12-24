@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import yaml
 
@@ -26,9 +26,9 @@ NOTE = ("**实际适配方案**\n复用接口。\n\n**验收清单**\n- [x] 核�
         "**阻塞及依赖**\n目标设备尚待验证。")
 
 
-def issue(key=A, text=NOTE, number=1):
+def issue(key=A, text=NOTE, number=1, tracking_status="适配中"):
     body = f"<!-- adaptation-tracker:v1 {key} -->\n## 雷达快照\n原始建议\n## 适配处理记录\n### 实际适配记录\n{text}\n"
-    return dict(number=number, body=body, id=number)
+    return dict(number=number, body=body, id=number, tracking_status=tracking_status)
 
 
 class RecordTests(unittest.TestCase):
@@ -50,36 +50,46 @@ class RecordTests(unittest.TestCase):
         for text in ("", "_No response_", "待补充（方案、关联 Ascend PR、验收证据、阻塞与计划）"):
             self.assertFalse(records.extract(issue(text=text)["body"]))
         manual = f"### 唯一追踪标识\n\n{B}\n### 实际适配记录\n\n{NOTE}\n### 其余字段\n内部信息"
-        result = records.export(EMPTY, [issue(), dict(body=manual.replace("\n", "\r\n"), number=3)],
+        result = records.export(EMPTY, [issue(), dict(body=manual.replace("\n", "\r\n"), number=3,
+                                                     tracking_status="适配中")],
                                 "publish", None, T1)
         self.assertEqual(set(result["items"]), {A, B})
         for item in result["items"].values():
-            self.assertEqual(item, dict(markdown=NOTE, updated_at=T1))
+            self.assertEqual(item, dict(markdown=NOTE, status="适配中", updated_at=T1))
         with self.assertRaises(Problem):
             records.extract(manual + "\n### 实际适配记录\n重复")
         with self.assertRaises(Problem):
             records.export(EMPTY, [issue(), issue(number=2)], "publish", None, T1)
 
-    def test_public_subset_and_no_body_in_logs(self):
-        for bad in ("负责人 某人", "排期未定", "内部记录", "@user", "secret=demo", "<script>",
-                    "![图](https://example.org)", "http://example.org", "[x](javascript:alert)",
-                    "https://github.com/ascend-feature-tracking/adaptation-tracker/issues/1",
-                    "https://github.com/vllm-project/vllm/blob/main/../../file",
-                    "https://github.com/vllm-project/vllm/pull/1?query=private", "文" * 16001):
-            with self.subTest(text=bad[:15]):
-                row = issue(text="私密标记\n" + bad)
+    def test_record_format_allows_links_and_internal_words(self):
+        for text in ("负责人 某人", "排期未定", "内部记录", "@user", "secret=demo", "<script>alert(1)</script>",
+                     "![图](https://example.org/x.png)", "http://example.org", "[x](javascript:alert)",
+                     "https://github.com/ascend-feature-tracking/adaptation-tracker/issues/1",
+                     "https://github.com/vllm-project/vllm/blob/main/../../file",
+                     "https://github.com/vllm-project/vllm/pull/1?query=private"):
+            with self.subTest(text=text[:20]):
+                row = issue(text=text)
+                self.assertIsNone(records.publication_problem(text))
+                result = records.export(EMPTY, [row], "publish", {A}, T1)
+                self.assertEqual(result["items"][A]["markdown"], text)
+        marker = "不得出现在日志中的正文"
+        records.export(EMPTY, [issue(text=marker)], "publish", {A}, T1)
+        self.assertNotIn(marker, self.output.getvalue())
+
+    def test_record_format_rejects_invalid_text(self):
+        for text in ("", " ", NOTE + " "):
+            self.assertIsNotNone(records.publication_problem(text))
+        for text in ("文" * 16001, "正文\x00附加"):
+            with self.subTest(text=repr(text[:20])):
+                row = issue(text=text)
+                self.assertIsNotNone(records.publication_problem(text))
                 self.assertEqual(records.export(EMPTY, [row], "publish", None, T1), EMPTY)
                 with self.assertRaises(Problem):
                     records.export(EMPTY, [row], "publish", {A}, T1)
-        self.assertNotIn("私密标记", self.output.getvalue())
-        self.assertIn("允许范围以外的链接", self.output.getvalue())
-        self.assertIn("敏感信息", self.output.getvalue())
-        self.assertIsNone(records.publication_problem("https://github.com/sgl-project/sglang/blob/main/x.py#L12-L50"))
-        self.assertIsNone(records.publication_problem("https://github.com/vllm-project/vllm/pull/1/commits/" + "a"*40))
 
     def test_idempotence_withdrawal_and_targeted_republication(self):
         published = records.export(EMPTY, [issue()], "publish", None, T1)
-        for rows in ([], [issue()], [issue(text="待补充")], [issue(text="排期")]):
+        for rows in ([], [issue()], [issue(text="待补充")], [issue(text="_No response_")]):
             self.assertEqual(records.export(published, rows, "publish", None, T2), published)
         with self.assertRaises(Problem):
             records.export(published, [issue(text="新内容")], "publish", None, T0)
@@ -93,10 +103,39 @@ class RecordTests(unittest.TestCase):
         with self.assertRaises(Problem):
             records.checked(restored | {"revoked_keys": [A]})
 
+    def test_project_status_is_saved_and_refreshes_without_content_change(self):
+        published = records.export(EMPTY, [issue(tracking_status="待适配")], "publish", None, T1)
+        self.assertEqual(published["items"][A],
+                         dict(markdown=NOTE, status="待适配", updated_at=T1))
+        self.assertEqual(records.export(published, [issue(tracking_status="待适配")],
+                                        "publish", None, T2), published)
+        for targets in (None, {A}):
+            with self.subTest(targets=targets):
+                refreshed = records.export(published, [issue(tracking_status="适配中")],
+                                           "publish", targets, T2)
+                self.assertEqual(refreshed["items"][A],
+                                 dict(markdown=NOTE, status="适配中", updated_at=T2))
+        with self.assertRaises(Problem):
+            records.export(published, [issue(tracking_status="适配中")], "publish", {A}, T0)
+        for status in (None, "", " 适配中", "适配中\n其它", "状" * 101):
+            with self.subTest(status=status):
+                with self.assertRaises(Problem):
+                    records.export(EMPTY, [issue(tracking_status=status)],
+                                   "publish", {A}, T1)
+        broken = json.loads(json.dumps(published))
+        del broken["items"][A]["status"]
+        with self.assertRaises(Problem):
+            records.checked(broken)
+
     def test_authorization_and_workflow(self):
         self.assertEqual(records.authorize(self.event, self.env), ("preview", None))
         self.event["inputs"] = {"action": "publish", "keys": f"{A}, {B}"}
         self.assertEqual(records.authorize(self.event, self.env), ("publish", {A, B}))
+        self.event["inputs"] = {"action": "refresh", "keys": A}
+        self.assertEqual(records.authorize(self.event, self.env), ("refresh", {A}))
+        schedule_env = self.env | dict(GITHUB_EVENT_NAME="schedule")
+        self.assertEqual(records.authorize({"repository": self.event["repository"]}, schedule_env),
+                         ("refresh", None))
         for env in (dict(GITHUB_ACTOR_ID="1"), dict(GITHUB_RUN_ATTEMPT="2"),
                     dict(GITHUB_REF="refs/heads/other"), dict(GITHUB_EVENT_NAME="issue_comment")):
             with self.assertRaises(Problem):
@@ -105,32 +144,47 @@ class RecordTests(unittest.TestCase):
             with self.assertRaises(Problem):
                 records.authorize(self.event | dict(inputs=dict(action="withdraw", keys=keys)), self.env)
         workflow = yaml.load((ROOT / ".github/workflows/export-records.yml").read_text("utf8"), Loader=yaml.BaseLoader)
+        self.assertEqual(set(workflow["on"]), {"schedule", "workflow_dispatch"})
+        self.assertEqual(workflow["on"]["schedule"], [{"cron": "27 15 * * 1"}])
+        self.assertIn("refresh",
+                      workflow["on"]["workflow_dispatch"]["inputs"]["action"]["options"])
         for actor in CONFIG["record_operator_ids"]:
             self.assertIn(f"sender.id == {actor}", workflow["jobs"]["publish"]["if"])
-        self.assertEqual(workflow["permissions"], dict(contents="write", issues="read"))
+        self.assertIn("github.event_name == 'schedule'", workflow["jobs"]["publish"]["if"])
+        self.assertEqual(workflow["permissions"], dict(contents="write"))
+        steps = workflow["jobs"]["publish"]["steps"]
+        app = next(step for step in steps if step.get("id") == "app")
+        self.assertEqual(app["with"]["permission-issues"], "read")
+        self.assertEqual(app["with"]["permission-organization-projects"], "read")
+        extract = next(step for step in steps if step.get("name") == "核验授权并提取技术记录")
+        self.assertEqual(extract["env"]["TRACKER_TOKEN"], "${{ steps.app.outputs.token }}")
         self.assertEqual(workflow["on"]["workflow_dispatch"]["inputs"]["action"]["default"], "preview")
 
-    def test_edit_requires_previously_published_text_and_current_event(self):
-        updated = issue(text="新增技术记录")
-        event = self.event | dict(action="edited", issue=updated, changes={"body": {"from": issue()["body"]}})
-        action, keys = records.authorize(event, self.env | dict(GITHUB_EVENT_NAME="issues"))
-        self.assertEqual((action, keys), ("edit", {A}))
-        self.assertEqual(records.export(EMPTY, [updated], action, keys, T1, event), EMPTY)
-        old = records.export(EMPTY, [issue()], "publish", None, T1)
-        new = records.export(old, [updated], action, keys, T2, event)
-        self.assertEqual(new["items"][A]["markdown"], "新增技术记录")
+    def test_refresh_updates_only_published_records(self):
+        old = records.export(EMPTY, [issue(tracking_status="待适配")], "publish", None, T1)
+        updated = issue(text="新增技术记录", tracking_status="适配中")
+        unpublished = issue(key=B, text="尚未发布的记录", number=2, tracking_status="适配中")
+        new = records.export(old, [updated, unpublished], "refresh", None, T2)
+        self.assertEqual(set(new["items"]), {A})
+        self.assertEqual(new["items"][A],
+                         dict(markdown="新增技术记录", status="适配中", updated_at=T2))
         with self.assertRaises(Problem):
-            records.export(old, [issue()], action, keys, T2, event)
-        with self.assertRaises(Problem):
-            records.export(new, [updated], action, keys, T3, event)
+            records.export(old, [unpublished], "refresh", {B}, T2)
+        revoked = records.export(old, [], "withdraw", {A}, T2)
+        self.assertEqual(records.export(revoked, [issue()], "refresh", None, T3), revoked)
+        self.assertEqual(records.export(old, [issue(text="待补充", tracking_status="适配中")],
+                                        "refresh", None, T2), old)
 
     def test_preview_never_writes_and_withdrawal_needs_no_issue_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             path, event_file = Path(tmp) / "snapshot", Path(tmp) / "event"
             path.write_text(json.dumps(EMPTY), "utf8")
             self.env.update(GITHUB_EVENT_PATH=str(event_file), TRACKER_TOKEN="fake")
+            gh = Mock()
+            gh.item.return_value = ("item", "适配中", False, "未闭环")
             with patch.dict(os.environ, self.env), patch.object(records, "RECORDS", path), \
                     patch.object(records, "list_issues", return_value=[issue()]) as query, \
+                    patch.object(records, "GitHub", return_value=gh), \
                     patch.object(records, "now", side_effect=[T1, T2, T3]):
                 for mode, expected in (("preview", False), ("publish", True), ("withdraw", False)):
                     self.event["inputs"].update(action=mode, keys=A)
@@ -138,3 +192,4 @@ class RecordTests(unittest.TestCase):
                     records.run()
                     self.assertEqual(A in json.loads(path.read_text("utf8"))["items"], expected)
                 self.assertEqual(query.call_count, 2)
+                self.assertEqual(gh.item.call_count, 2)

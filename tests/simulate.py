@@ -10,6 +10,7 @@ from scripts.receive_pr import process
 class Memory:
     def __init__(self):
         self.rows = []
+        self.comment_rows = []
         self.items = {}
         self.closures = {}
         self.closed_keys = set()
@@ -17,6 +18,9 @@ class Memory:
 
     def issues(self):
         return iter(self.rows)
+
+    def comments(self, since):
+        return iter(self.comment_rows)
 
     def create(self, payload):
         n = len(self.rows) + 1
@@ -60,7 +64,7 @@ if __name__ == "__main__":
     assert gh.closures[1] == "未闭环"
     gh.closures[1] = "已闭环"
     assert process(raw, lambda: gh)["result"] == "existing"
-    empty = dict(schema_version=1, generated_at="2025-01-01T00:00:00Z", items={})
+    empty = dict(schema_version=1, generated_at="2025-01-01T00:00:00Z", items={}, revoked_keys=[])
     state, errors = snapshot(gh, empty, Decision(strict_json(raw)["tracking_key"], "1", "已闭环"))
     gh.closed_keys = set(state["items"])
     assert not errors and strict_json(raw)["tracking_key"] in state["items"]

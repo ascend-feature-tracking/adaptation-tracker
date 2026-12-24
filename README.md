@@ -27,8 +27,8 @@
 | `receive-batch.yml` | 手动或 API | 从指定 inbox 提交读取请求，每批一次初始化，逐条立项并上传统一回执 |
 | `receive-pr.yml` | 手动或 API | 正式模式申请 Issues、组织 Projects 读写。创建或复用任务，上传回执 |
 | `check-consistency.yml` | 每天 22:37 或手动 | 只读，发现异常时失败并指出组织内 Issue 编号 |
-| `export-closed.yml` | 新评论指令、每周一 23:17 或手动 | 仅授权指令可以发布快照。App 读取 Issue 并同步项目闭环字段，手动和定时运行只校正看板 |
-| `export-records.yml` | 授权成员手动运行或编辑已发布记录 | 默认预检。使用本仓库的 Issues 读、Contents 写权限，仅提交技术记录快照 |
+| `export-closed.yml` | 每周一 23:17 或手动 | 定时或手动运行时扫描新闭环评论并更新快照，再读取 Issue 同步项目闭环字段 |
+| `export-records.yml` | 每周一 23:27 或授权成员手动 | 默认预检。定时或 `refresh` 刷新已发布记录和 Status；首次发布、撤回由授权成员手动执行 |
 | `test.yml` | push（排除 inbox）、PR 或手动 | 离线测试，不需要 App 私钥 |
 
 业务工作流只在 main 执行，共用同一个并发队列。定时任务可能延迟，以 Actions 实际运行结果为准。

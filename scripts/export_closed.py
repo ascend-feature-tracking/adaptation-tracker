@@ -1,47 +1,25 @@
-"""只有白名单成员新发的 Issue 指令可以更改 main 快照。Project 只显示结果。"""
-import os
+"""Only whitelisted closure comments can change the main snapshot. Project mirrors it."""
 import sys
-from pathlib import Path
+from datetime import timezone
 from typing import NamedTuple
 
 from .common import (CLOSED, CLOSED_OPTION, CONFIG, OPEN_OPTION, Problem, now,
-                     save, strict_json, validate)
+                     save, strict_json, timestamp, validate)
 from .create_issue import tracking_key
 from .manage_project import GitHub
+
+COMMANDS = {"/闭环": CLOSED_OPTION, "/撤销闭环": OPEN_OPTION}
 
 
 class Decision(NamedTuple):
     key: str
     issue_id: str
     value: str
-
-
-def authorize(event, env):
-    """只信任 Actions 事件和账号数字 ID。禁止重跑旧指令或套用其他 Issue。"""
-    sender = event.get("sender") or {}
-    comment = event.get("comment") or {}
-    user = comment.get("user") or {}
-    issue = event.get("issue") or {}
-    actor = sender.get("id")
-    if (env.get("GITHUB_EVENT_NAME") != "issue_comment"
-            or env.get("GITHUB_RUN_ATTEMPT") != "1"
-            or env.get("GITHUB_REF") != "refs/heads/main"
-            or env.get("GITHUB_REPOSITORY") != CONFIG["tracker"]
-            or (event.get("repository") or {}).get("full_name") != CONFIG["tracker"]
-            or event.get("action") != "created" or "pull_request" in issue
-            or type(actor) is not int or actor not in CONFIG["closure_operator_ids"]
-            or str(actor) != env.get("GITHUB_ACTOR_ID") or user.get("id") != actor
-            or sender.get("type") != "User" or user.get("type") != "User"):
-        raise Problem("闭环指令来源未获授权或属于重跑")
-    value = {"/闭环": CLOSED_OPTION, "/撤销闭环": OPEN_OPTION}.get(comment.get("body"))
-    key = tracking_key(issue.get("body"))
-    if not key or not value or not issue.get("node_id"):
-        raise Problem("需要适配 Issue 和完整的闭环指令")
-    return Decision(key, issue["node_id"], value)
+    at: str | None = None
 
 
 def inventory(gh):
-    rows, problems = {}, []
+    rows, problems, issue_ids = {}, [], {}
     for issue in gh.issues():
         try:
             key = tracking_key(issue["body"])
@@ -55,16 +33,30 @@ def inventory(gh):
             if not item:
                 raise Problem("缺少 Project 关联")
             rows[key] = (issue["node_id"], item, archived, closure)
+            issue_ids[issue["number"]] = (key, issue["node_id"])
         except Problem as exc:
             problems.append((issue["number"], str(exc)))
-    return rows, problems
+    return rows, problems, issue_ids
+
+
+def apply_decision(items, revoked, decision, instant):
+    key = decision.key
+    if decision.value == CLOSED_OPTION:
+        at = decision.at or instant
+        items.setdefault(key, dict(status=CLOSED_OPTION, closed_at=at, updated_at=at))
+        revoked.discard(key)
+    elif decision.value == OPEN_OPTION:
+        if items.pop(key, None) is not None:
+            revoked.add(key)
+    else:
+        raise Problem("未知闭环指令")
 
 
 def snapshot(gh, previous, decision=None, *, sync=False):
     validate("closed-results", previous)
-    rows, problems = inventory(gh)
+    rows, problems, _ = inventory(gh)
     items = previous["items"].copy()
-    revoked = set(previous.get("revoked_keys", []))
+    revoked = set(previous["revoked_keys"])
     if items.keys() - rows.keys():
         problems.append((0, "已发布任务不可见或标识丢失，禁止推断撤销"))
     if problems:
@@ -84,31 +76,77 @@ def snapshot(gh, previous, decision=None, *, sync=False):
     key = decision.key
     if key not in rows or rows[key][0] != decision.issue_id:
         raise Problem("指令与当前 Issue 的追踪标识不一致")
-    if decision.value == CLOSED_OPTION:
-        items.setdefault(key, dict(status=CLOSED_OPTION, closed_at=instant, updated_at=instant))
-        revoked.discard(key)
-    elif decision.value == OPEN_OPTION:
-        if items.pop(key, None) is not None:
-            revoked.add(key)
-    else:
-        raise Problem("未知闭环指令")
+    apply_decision(items, revoked, decision, instant)
+    output = dict(schema_version=1, generated_at=instant, items=items, revoked_keys=sorted(revoked))
+    return validate("closed-results", output), []
+
+
+def new_decisions(gh, previous, issue_ids):
+    cursor = timestamp(previous["generated_at"])
+    since = cursor.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    rows = []
+    for comment in gh.comments(since):
+        created_at = comment.get("created_at")
+        created = timestamp(created_at)
+        if created < cursor:
+            continue
+        user = comment.get("user") or {}
+        actor = user.get("id")
+        value = COMMANDS.get(comment.get("body"))
+        if (type(actor) is not int or actor not in CONFIG["closure_operator_ids"]
+                or user.get("type") != "User" or not value):
+            continue
+        issue_url = comment.get("issue_url")
+        if not isinstance(issue_url, str):
+            continue
+        number = issue_url.rstrip("/").rsplit("/", 1)[-1]
+        if not number.isdigit() or int(number) not in issue_ids:
+            continue
+        comment_id = comment.get("id")
+        if type(comment_id) is not int:
+            raise Problem("评论编号无效")
+        key, issue_id = issue_ids[int(number)]
+        decision = Decision(key, issue_id, value, created.isoformat(timespec="seconds"))
+        rows.append((created, comment_id, decision))
+    rows.sort(key=lambda row: (row[0], row[1]))
+    return [row[2] for row in rows]
+
+
+def refresh(gh, previous):
+    validate("closed-results", previous)
+    rows, problems, issue_ids = inventory(gh)
+    items = previous["items"].copy()
+    revoked = set(previous["revoked_keys"])
+    if items.keys() - rows.keys():
+        problems.append((0, "已发布任务不可见或标识丢失，禁止推断撤销"))
+    if problems:
+        return None, problems
+    for decision in new_decisions(gh, previous, issue_ids):
+        if decision.key not in rows or rows[decision.key][0] != decision.issue_id:
+            raise Problem("评论与当前 Issue 的追踪标识不一致")
+        apply_decision(items, revoked, decision, now())
+    if items == previous["items"] and revoked == set(previous["revoked_keys"]):
+        return previous, []
+    instant = now()
+    if timestamp(instant) <= timestamp(previous["generated_at"]):
+        raise Problem("快照时间未推进")
     output = dict(schema_version=1, generated_at=instant, items=items, revoked_keys=sorted(revoked))
     return validate("closed-results", output), []
 
 
 def run(write=False, *, sync=False):
     try:
-        decision = None
-        if write:
-            event = strict_json(Path(os.environ["GITHUB_EVENT_PATH"]).read_text("utf-8"))
-            decision = authorize(event, os.environ)
         previous = strict_json(CLOSED.read_text("utf-8"))
-        output, problems = snapshot(GitHub(), previous, decision, sync=sync)
+        gh = GitHub()
+        if write:
+            output, problems = refresh(gh, previous)
+        else:
+            output, problems = snapshot(gh, previous, sync=sync)
         for number, reason in problems:
             print(f"Issue #{number}  {reason}")
         if problems:
             raise SystemExit(1)
-        if write:
+        if write and output != previous:
             save(CLOSED, output)
         print(f"闭环 {len(output['items'])} 项，撤销 {len(output['revoked_keys'])} 项")
     except Problem as exc:
@@ -118,7 +156,7 @@ def run(write=False, *, sync=False):
 if __name__ == "__main__":
     if sys.argv[1:] == ["--sync"]:
         run(sync=True)
-    elif sys.argv[1:] == ["--decide"]:
+    elif sys.argv[1:] == ["--refresh"]:
         run(write=True)
     else:
-        raise SystemExit("请指定 --decide 或 --sync")
+        raise SystemExit("请指定 --refresh 或 --sync")

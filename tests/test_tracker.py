@@ -1,6 +1,5 @@
 import copy
 import json
-import re
 import tempfile
 from pathlib import Path
 import unittest
@@ -14,7 +13,7 @@ import yaml
 from scripts.common import CONFIG, ROOT, validate
 from tests.simulate import Memory
 from scripts.create_issue import issue_payload, tracking_key
-from scripts.export_closed import authorize, run, snapshot
+from scripts.export_closed import Decision, new_decisions, refresh, run, snapshot
 from scripts.manage_project import GitHub
 from scripts.receive_pr import process
 
@@ -134,73 +133,62 @@ class TrackerTests(unittest.TestCase):
         self.assertTrue(snapshot(self.gh, EMPTY)[1])
         self.assertEqual(self.send()["result"], "failed")
 
-    def command(self, body="/闭环", actor=83869254):
-        user = dict(id=actor, type="User")
-        env = dict(GITHUB_EVENT_NAME="issue_comment", GITHUB_REF="refs/heads/main",
-                   GITHUB_REPOSITORY=CONFIG["tracker"], GITHUB_RUN_ATTEMPT="1",
-                   GITHUB_ACTOR_ID=str(actor))
-        event = dict(sender=user, comment=dict(user=user.copy(), body=body),
-                     action="created", repository=dict(full_name=CONFIG["tracker"]),
-                     issue=copy.deepcopy(self.gh.rows[0]))
-        return event, env
+    def comment(self, body="/闭环", actor=83869254, at=WHEN, number=1, ident=1):
+        return dict(id=ident, body=body, user=dict(id=actor, type="User"), created_at=at,
+                    issue_url=f"https://api.github.com/repos/{CONFIG['tracker']}/issues/{number}")
 
-    def test_operator_allowlist_and_workflow(self):
+    def test_weekly_manual_triggers_and_comment_allowlist(self):
         self.send()
-        workflow = yaml.safe_load((ROOT / ".github/workflows/export-closed.yml").read_text("utf8"))
+        workflow = yaml.load((ROOT / ".github/workflows/export-closed.yml").read_text("utf8"),
+                             Loader=yaml.BaseLoader)
+        self.assertEqual(set(workflow["on"]), {"schedule", "workflow_dispatch"})
+        self.assertEqual(workflow["on"]["schedule"], [{"cron": "17 15 * * 1"}])
         job = workflow["jobs"]["run"]
-        ids = [int(x) for x in re.findall(r"github.event.sender.id == ([0-9]+)", job["if"])]
-        self.assertEqual(set(ids), {83869254, 68759498})
-        self.assertEqual(set(CONFIG["closure_operator_ids"]), set(ids))
         steps = [st.get("run", "") for st in job["steps"]]
+        self.assertIn("python -m scripts.export_closed --refresh", steps)
         self.assertIn("git push origin HEAD:main", steps[-2])
         self.assertTrue(steps[-1].endswith("--sync"))
-        for uid in ids:
-            for text, value in [("/闭环", "已闭环"), ("/撤销闭环", "未闭环")]:
-                self.assertEqual(authorize(*self.command(text, uid)).value, value)
-        for text in ("/闭环", "/撤销闭环"):
-            with self.assertRaises(Problem):
-                authorize(*self.command(text, 123))
-        for text in (" /闭环", "/闭环 附言", "/闭环\n/撤销闭环", "已闭环"):
-            with self.assertRaises(Problem):
-                authorize(*self.command(text))
-        for change in [dict(GITHUB_REF="refs/heads/other"), dict(GITHUB_RUN_ATTEMPT="2"),
-                       dict(GITHUB_EVENT_NAME="workflow_dispatch"), dict(GITHUB_ACTOR_ID="123"),
-                       dict(GITHUB_REPOSITORY="other/repo")]:
-            event, env = self.command()
-            with self.assertRaises(Problem):
-                authorize(event, env | change)
-        event, env = self.command()
-        for change in [dict(action="edited"), dict(action="deleted"),
-                       dict(repository=dict(full_name="other/repo")),
-                       dict(issue=event["issue"] | dict(pull_request={})),
-                       dict(comment=dict(body="/闭环", user=dict(id=123, type="User"))),
-                       dict(issue=dict(body="no marker", node_id="1"))]:
-            with self.assertRaises(Problem):
-                authorize(event | change, env)
+        issue_ids = {1: (self.key, "1")}
+        self.gh.comment_rows = [
+            self.comment(body="/撤销闭环", at="2024-01-01T00:00:00Z", ident=0),
+            self.comment(ident=1),
+            self.comment(body="/撤销闭环", actor=123, at="2025-12-01T09:05:00+08:00", ident=2),
+            self.comment(body=" /闭环", at="2025-12-01T09:10:00+08:00", ident=3),
+            self.comment(body="/撤销闭环", at="2025-12-01T09:15:00+08:00", ident=4),
+            self.comment(at="2025-12-01T09:20:00+08:00", ident=5),
+        ]
+        decisions = new_decisions(self.gh, EMPTY, issue_ids)
+        self.assertEqual([item.value for item in decisions], ["已闭环", "未闭环", "已闭环"])
+        self.assertEqual([item.at for item in decisions],
+                         ["2025-12-01T09:00:00+08:00", "2025-12-01T09:15:00+08:00",
+                          "2025-12-01T09:20:00+08:00"])
 
-    def test_workflow_event_file_and_sync(self):
+    def test_refresh_run_and_project_sync(self):
         self.send()
-        event, env = self.command()
+        later = "2025-12-02T09:00:00+08:00"
         with tempfile.TemporaryDirectory() as d:
             state = Path(d) / "closed-results.json"
             state.write_text(json.dumps(EMPTY), encoding="utf8")
-            payload = Path(d) / "event.json"
-            payload.write_text(json.dumps(event), encoding="utf8")
-            env["GITHUB_EVENT_PATH"] = str(payload)
             with patch("scripts.export_closed.CLOSED", state), \
                     patch("scripts.export_closed.GitHub", return_value=self.gh), \
-                    patch.dict("os.environ", env):
+                    patch("scripts.export_closed.now", return_value=later):
+                self.gh.comment_rows = [self.comment(actor=123)]
+                run(write=True)
+                self.assertEqual(state.read_bytes(), json.dumps(EMPTY).encode())
+                self.gh.comment_rows = [self.comment()]
+                self.gh.comment_rows.append(self.comment(body="/撤销闭环", actor=123,
+                                                         at="2025-12-01T09:05:00+08:00", ident=2))
                 run(write=True)
                 self.assertEqual(self.gh.closures[1], "未闭环")
                 published = state.read_bytes()
-                self.assertIn(self.key, json.loads(published)["items"])
+                document = json.loads(published)
+                self.assertEqual(document["generated_at"], later)
+                self.assertEqual(document["items"][self.key], dict(
+                    status="已闭环", closed_at=WHEN, updated_at=WHEN))
+                run(write=True)
+                self.assertEqual(state.read_bytes(), published)
                 run(sync=True)
                 self.assertEqual(self.gh.closures[1], "已闭环")
-                self.assertEqual(state.read_bytes(), published)
-                denied, denied_env = self.command("/撤销闭环", 123)
-                payload.write_text(json.dumps(denied), encoding="utf8")
-                with patch.dict("os.environ", denied_env), self.assertRaises(SystemExit):
-                    run(write=True)
                 self.assertEqual(state.read_bytes(), published)
 
     def test_project_edits_cannot_close_or_reopen(self):
@@ -217,7 +205,7 @@ class TrackerTests(unittest.TestCase):
             self.assertEqual(self.gh.closures[1], "未闭环")
         self.gh.items[1] = None
         issue["state"] = "open"
-        decision = authorize(*self.command())
+        decision = Decision(self.key, self.gh.rows[0]["node_id"], "已闭环")
         with patch("scripts.export_closed.now", return_value=WHEN):
             state, errors = snapshot(self.gh, EMPTY, decision)
         self.assertFalse(errors)
@@ -238,8 +226,9 @@ class TrackerTests(unittest.TestCase):
 
     def test_sync_revoke_and_reclose(self):
         self.send()
-        close = authorize(*self.command())
-        reopen = authorize(*self.command("/撤销闭环", 68759498))
+        node_id = self.gh.rows[0]["node_id"]
+        close = Decision(self.key, node_id, "已闭环")
+        reopen = Decision(self.key, node_id, "未闭环")
         with patch("scripts.export_closed.now", return_value=WHEN):
             state, _ = snapshot(self.gh, EMPTY, close)
         self.gh.set_closure = Mock(wraps=self.gh.set_closure)
@@ -264,14 +253,25 @@ class TrackerTests(unittest.TestCase):
         self.gh.rows.clear()
         self.assertIsNone(snapshot(self.gh, again, sync=True)[0])
 
-    def test_preserve_legacy_snapshot(self):
+    def test_rejects_legacy_snapshot_shape(self):
         self.send()
+        for status in ("已合入", "已覆盖", "不适配"):
+            with self.subTest(status=status):
+                data = copy.deepcopy(EMPTY)
+                data["items"][self.key] = dict(
+                    status=status, reason="技术原因：目标设备缺少必要指令",
+                    closed_at=WHEN, updated_at=WHEN, adaptation_prs=[], evidence=[])
+                with self.assertRaises(Problem):
+                    snapshot(self.gh, data)
         data = copy.deepcopy(EMPTY)
-        data["items"][self.key] = dict(status="不适配", reason="技术原因：目标设备缺少必要指令",
-                                       closed_at=WHEN, updated_at=WHEN, adaptation_prs=[], evidence=[])
-        self.assertEqual(snapshot(self.gh, data)[0]["items"], data["items"])
-        revoke = authorize(*self.command("/撤销闭环"))
-        self.assertEqual(snapshot(self.gh, data, revoke)[0]["revoked_keys"], [self.key])
+        data["items"][self.key] = dict(status="已闭环", reason="private",
+                                       closed_at=WHEN, updated_at=WHEN)
+        with self.assertRaises(Problem):
+            snapshot(self.gh, data)
+        data = copy.deepcopy(EMPTY)
+        del data["revoked_keys"]
+        with self.assertRaises(Problem):
+            snapshot(self.gh, data)
 
     @patch.dict("os.environ", TRACKER_TOKEN="test", GITHUB_REPOSITORY=CONFIG["tracker"])
     @patch.object(GitHub, "graph")
@@ -298,6 +298,10 @@ class TrackerTests(unittest.TestCase):
                 [{"number": i} for i in range(100)], [{"pull_request": {}}, {"number": 101}]]) as call:
             self.assertEqual(len(list(gh.issues())), 101)
             self.assertIn("state=all", call.call_args.args[0])
+        with patch("scripts.manage_project.api", side_effect=[
+                [{"id": i} for i in range(100)], [{"id": 101}]]) as call:
+            self.assertEqual(len(list(gh.comments("2025-01-01T00:00:00+08:00"))), 101)
+            self.assertIn("since=2025-01-01T00%3A00%3A00%2B08%3A00", call.call_args.args[0])
         def page(nodes, more):
             return {"node": {"projectItems": {"nodes": nodes, "pageInfo": {
                 "hasNextPage": more, "endCursor": "c"}}}}

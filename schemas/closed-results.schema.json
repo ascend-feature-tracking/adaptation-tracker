@@ -1,188 +1,63 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at",
+    "items",
+    "revoked_keys"
+  ],
+  "$defs": {
+    "key": {
+      "type": "string",
+      "pattern": "^(vllm-project/vllm|sgl-project/sglang)#[1-9][0-9]{0,9}$"
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
   "properties": {
     "schema_version": {
       "const": 1,
       "type": "integer"
     },
     "generated_at": {
-      "type": "string",
-      "format": "date-time"
+      "$ref": "#/$defs/time"
     },
     "items": {
       "type": "object",
       "propertyNames": {
-        "type": "string",
-        "pattern": "^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*$"
+        "$ref": "#/$defs/key"
       },
       "additionalProperties": {
         "type": "object",
-        "properties": {
-          "status": {
-            "enum": [
-              "已合入",
-              "已覆盖",
-              "不适配",
-              "已闭环"
-            ]
-          },
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "pattern": "^[^\\r\\n]+$"
-          },
-          "adaptation_prs": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "repo": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 5000,
-                  "pattern": "^[^\\r\\n]+$"
-                },
-                "number": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 2147483647
-                },
-                "url": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 5000,
-                  "pattern": "^[^\\r\\n]+$"
-                },
-                "state": {
-                  "const": "merged"
-                },
-                "merge_commit": {
-                  "type": "string",
-                  "pattern": "^[a-f0-9]{40}$"
-                }
-              },
-              "required": [
-                "repo",
-                "number",
-                "url",
-                "state",
-                "merge_commit"
-              ],
-              "additionalProperties": false
-            },
-            "maxItems": 100
-          },
-          "evidence": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 5000,
-              "pattern": "^[^\\r\\n]+$"
-            },
-            "maxItems": 100
-          },
-          "closed_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "target_baseline_sha": {
-            "type": "string",
-            "pattern": "^[a-f0-9]{40}$"
-          },
-          "full_scope_accepted": {
-            "const": true
-          }
-        },
+        "additionalProperties": false,
         "required": [
           "status",
           "closed_at",
           "updated_at"
         ],
-        "additionalProperties": false,
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "status": {
-                  "const": "已闭环"
-                }
-              }
-            },
-            "then": {
-              "maxProperties": 3
-            },
-            "else": {
-              "required": [
-                "reason",
-                "adaptation_prs",
-                "evidence"
-              ]
-            }
+        "properties": {
+          "status": {
+            "const": "已闭环"
           },
-          {
-            "if": {
-              "properties": {
-                "status": {
-                  "const": "已合入"
-                }
-              }
-            },
-            "then": {
-              "required": [
-                "full_scope_accepted"
-              ],
-              "properties": {
-                "adaptation_prs": {
-                  "minItems": 1
-                },
-                "evidence": {
-                  "minItems": 1
-                }
-              }
-            }
+          "closed_at": {
+            "$ref": "#/$defs/time"
           },
-          {
-            "if": {
-              "properties": {
-                "status": {
-                  "const": "已覆盖"
-                }
-              }
-            },
-            "then": {
-              "required": [
-                "target_baseline_sha"
-              ],
-              "properties": {
-                "evidence": {
-                  "minItems": 1
-                }
-              }
-            }
+          "updated_at": {
+            "$ref": "#/$defs/time"
           }
-        ]
+        }
       }
     },
     "revoked_keys": {
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "type": "string",
-        "pattern": "^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*$"
+        "$ref": "#/$defs/key"
       }
     }
-  },
-  "required": [
-    "schema_version",
-    "generated_at",
-    "items"
-  ],
-  "additionalProperties": false
+  }
 }

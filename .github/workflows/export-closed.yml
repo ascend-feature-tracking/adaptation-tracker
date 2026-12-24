@@ -1,7 +1,5 @@
 name: 闭环指令与看板同步
 on:
-  issue_comment:
-    types: [created]
   workflow_dispatch:
   schedule:
     - cron: '17 15 * * 1'
@@ -12,12 +10,7 @@ concurrency:
   queue: max
 jobs:
   run:
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name != 'issue_comment' ||
-        (!github.event.issue.pull_request && github.run_attempt == 1 &&
-         (github.event.comment.body == '/闭环' || github.event.comment.body == '/撤销闭环') &&
-         (github.event.sender.id == 83869254 || github.event.sender.id == 68759498)))
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -39,13 +32,11 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-issues: read
           permission-organization-projects: write
-      - name: 校验账号与原始评论并生成闭环快照
-        if: github.event_name == 'issue_comment'
+      - name: 处理新增闭环指令并生成闭环快照
         env:
           TRACKER_TOKEN: ${{ steps.app.outputs.token }}
-        run: python -m scripts.export_closed --decide
+        run: python -m scripts.export_closed --refresh
       - name: 仅提交授权变动
-        if: github.event_name == 'issue_comment'
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
