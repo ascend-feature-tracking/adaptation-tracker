@@ -123,6 +123,7 @@ class TrackerTests(unittest.TestCase):
 
     def test_nonfinal_and_missing_link(self):
         self.send()
+        # 历史状态仍不代表闭环；无需在线上 Project 保留这些旧选项。
         for name in "待评估 评估中 待适配 适配中 验证中 待合入 待前置 不在本项目修改 待分析 暂缓追踪 暂不追踪".split():
             self.gh.items[1] = name
             self.assertEqual(snapshot(self.gh, EMPTY)[0]["items"], {})
