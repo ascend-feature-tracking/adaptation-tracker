@@ -13,6 +13,7 @@ CONFIG = json.loads((ROOT / "config/repositories.json").read_text("utf-8"))
 CLOSED = ROOT / "data/closed-results.json"
 CLOSED_OPTION = "已闭环"
 OPEN_OPTION = "未闭环"
+ADAPTING_OPTION = "适配中"
 
 
 class Problem(Exception):
@@ -70,9 +71,14 @@ def validate(name, obj):
         timestamp(obj["generated_at"])
         if set(obj["items"]).intersection(obj["revoked_keys"]):
             raise Problem("闭环与撤销标识冲突")
+        generated = timestamp(obj["generated_at"])
         for item in obj["items"].values():
-            timestamp(item["closed_at"])
-            timestamp(item["updated_at"])
+            updated = timestamp(item["updated_at"])
+            if updated > generated:
+                raise Problem("闭环记录更新时间晚于快照")
+            if item["status"] == CLOSED_OPTION:
+                if timestamp(item["closed_at"]) > updated:
+                    raise Problem("闭环时间晚于更新时间")
     return obj
 
 

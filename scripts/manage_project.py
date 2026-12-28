@@ -160,7 +160,8 @@ class GitHub:
     def closed_keys(self):
         # 串行接收批次只读取一次 main 上的正式结论，不能信任可编辑的项目列。
         state = validate("closed-results", strict_json(CLOSED.read_text("utf-8")))
-        return frozenset(state["items"])
+        return frozenset(key for key, item in state["items"].items()
+                         if item["status"] == CLOSED_OPTION)
 
     def set_closure(self, item, value):
         self._set_option(item, self.closure_field, self.closure_options[value])

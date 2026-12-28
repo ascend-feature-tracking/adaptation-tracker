@@ -13,7 +13,8 @@ import yaml
 from scripts.common import CONFIG, ROOT, validate
 from tests.simulate import Memory
 from scripts.create_issue import issue_payload, tracking_key
-from scripts.export_closed import Decision, new_decisions, refresh, run, snapshot
+from scripts.export_closed import (Decision, apply_decision, closed_keys, new_decisions,
+                                   refresh, run, snapshot)
 from scripts.manage_project import GitHub
 from scripts.receive_pr import process
 
@@ -166,31 +167,126 @@ class TrackerTests(unittest.TestCase):
 
     def test_refresh_run_and_project_sync(self):
         self.send()
-        later = "2025-12-02T09:00:00+08:00"
+        first = "2025-12-02T09:00:00+08:00"
+        closed_at = "2025-12-02T10:00:00+08:00"
+        later = "2025-12-02T11:00:00+08:00"
         with tempfile.TemporaryDirectory() as d:
             state = Path(d) / "closed-results.json"
             state.write_text(json.dumps(EMPTY), encoding="utf8")
             with patch("scripts.export_closed.CLOSED", state), \
-                    patch("scripts.export_closed.GitHub", return_value=self.gh), \
-                    patch("scripts.export_closed.now", return_value=later):
+                    patch("scripts.export_closed.GitHub", return_value=self.gh):
                 self.gh.comment_rows = [self.comment(actor=123)]
-                run(write=True)
-                self.assertEqual(state.read_bytes(), json.dumps(EMPTY).encode())
-                self.gh.comment_rows = [self.comment()]
+                with patch("scripts.export_closed.now", return_value=first):
+                    run(write=True)
+                self.assertEqual(json.loads(state.read_text("utf8")), dict(
+                    schema_version=1, generated_at=first, revoked_keys=[],
+                    items={self.key: dict(status="适配中", updated_at=EMPTY["generated_at"])}))
+                self.gh.comment_rows = [self.comment(at=closed_at)]
                 self.gh.comment_rows.append(self.comment(body="/撤销闭环", actor=123,
-                                                         at="2025-12-01T09:05:00+08:00", ident=2))
-                run(write=True)
+                                                         at=closed_at, ident=2))
+                with patch("scripts.export_closed.now", return_value=later):
+                    run(write=True)
                 self.assertEqual(self.gh.closures[1], "未闭环")
                 published = state.read_bytes()
                 document = json.loads(published)
                 self.assertEqual(document["generated_at"], later)
                 self.assertEqual(document["items"][self.key], dict(
-                    status="已闭环", closed_at=WHEN, updated_at=WHEN))
-                run(write=True)
+                    status="已闭环", closed_at=closed_at, updated_at=closed_at))
+                with patch("scripts.export_closed.now", return_value=later):
+                    run(write=True)
                 self.assertEqual(state.read_bytes(), published)
                 run(sync=True)
                 self.assertEqual(self.gh.closures[1], "已闭环")
                 self.assertEqual(state.read_bytes(), published)
+
+    def test_closed_status_defaults_and_validation(self):
+        validate("closed-results", example("closed-results"))
+        self.assertEqual(example("closed-results")["items"]["sgl-project/sglang#51065"],
+                         dict(status="适配中", updated_at="2026-12-11T09:00:00+08:00"))
+        base = dict(EMPTY, generated_at=WHEN)
+        for item in (dict(status="适配中", closed_at=WHEN, updated_at=WHEN),
+                     dict(status="已闭环", closed_at=WHEN, updated_at=WHEN, reason="private"),
+                     dict(status="未闭环", updated_at=WHEN),
+                     dict(status="适配中")):
+            with self.subTest(item=item):
+                data = copy.deepcopy(base)
+                data["items"][self.key] = item
+                with self.assertRaises(Problem):
+                    validate("closed-results", data)
+        data = copy.deepcopy(base)
+        data["items"][self.key] = dict(status="适配中", updated_at=WHEN)
+        validate("closed-results", data)
+        data["items"][self.key]["updated_at"] = "2025-12-02T09:00:00+08:00"
+        with self.assertRaises(Problem):
+            validate("closed-results", data)
+
+    def test_refresh_revoke_and_reclose_use_adapting_default(self):
+        self.send()
+        close_at = "2025-12-02T09:00:00+08:00"
+        revoke_at = "2025-12-02T10:00:00+08:00"
+        reclose_at = "2025-12-02T11:00:00+08:00"
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d) / "closed-results.json"
+            state.write_text(json.dumps(EMPTY), encoding="utf8")
+            with patch("scripts.export_closed.CLOSED", state), \
+                    patch("scripts.export_closed.GitHub", return_value=self.gh):
+                self.gh.comment_rows = [self.comment(at=close_at)]
+                with patch("scripts.export_closed.now", return_value=close_at):
+                    run(write=True)
+                document = json.loads(state.read_text("utf8"))
+                self.assertEqual(document["items"][self.key], dict(
+                    status="已闭环", closed_at=close_at, updated_at=close_at))
+                self.gh.comment_rows = [
+                    self.comment(body="/撤销闭环", at=revoke_at, ident=2)]
+                with patch("scripts.export_closed.now", return_value=revoke_at):
+                    run(write=True)
+                document = json.loads(state.read_text("utf8"))
+                self.assertNotIn(self.key, document["items"])
+                self.assertEqual(document["revoked_keys"], [self.key])
+                self.gh.comment_rows = [self.comment(at=reclose_at, ident=3)]
+                with patch("scripts.export_closed.now", return_value=reclose_at):
+                    run(write=True)
+                document = json.loads(state.read_text("utf8"))
+                self.assertEqual(document["revoked_keys"], [])
+                self.assertEqual(document["items"][self.key], dict(
+                    status="已闭环", closed_at=reclose_at, updated_at=reclose_at))
+
+    def test_apply_decision_uses_adapting_default(self):
+        key = self.key
+        items = {key: dict(status="适配中", updated_at=WHEN)}
+        revoked = set()
+        apply_decision(items, revoked, Decision(key, "1", "已闭环"), WHEN)
+        self.assertEqual(items[key], dict(status="已闭环", closed_at=WHEN, updated_at=WHEN))
+        self.assertEqual(revoked, set())
+        apply_decision(items, revoked,
+                       Decision(key, "1", "已闭环", "2025-12-02T09:00:00+08:00"), WHEN)
+        self.assertEqual(items[key], dict(status="已闭环", closed_at=WHEN, updated_at=WHEN))
+        apply_decision(items, revoked, Decision(key, "1", "未闭环"), WHEN)
+        self.assertNotIn(key, items)
+        self.assertEqual(revoked, {key})
+        apply_decision(items, revoked,
+                       Decision(key, "1", "已闭环", "2025-12-03T09:00:00+08:00"), WHEN)
+        self.assertEqual(items[key], dict(
+            status="已闭环", closed_at="2025-12-03T09:00:00+08:00",
+            updated_at="2025-12-03T09:00:00+08:00"))
+        self.assertEqual(revoked, set())
+        adapting = {key: dict(status="适配中", updated_at=WHEN)}
+        apply_decision(adapting, revoked, Decision(key, "1", "未闭环"), WHEN)
+        self.assertEqual(adapting, {key: dict(status="适配中", updated_at=WHEN)})
+        self.assertEqual(revoked, set())
+        self.assertEqual(closed_keys(adapting), set())
+
+    def test_closed_keys_exclude_adapting_items(self):
+        data = dict(schema_version=1, generated_at=WHEN, revoked_keys=[], items={
+            self.key: dict(status="适配中", updated_at=WHEN),
+            "vllm-project/vllm#1": dict(status="已闭环", closed_at=WHEN, updated_at=WHEN),
+        })
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d) / "closed-results.json"
+            state.write_text(json.dumps(data), encoding="utf8")
+            with patch("scripts.manage_project.CLOSED", state):
+                gh = object.__new__(GitHub)
+                self.assertEqual(gh.closed_keys, {"vllm-project/vllm#1"})
 
     def test_project_edits_cannot_close_or_reopen(self):
         self.send()
@@ -213,7 +309,8 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(state["items"], {self.key: dict(
             status="已闭环", closed_at=WHEN, updated_at=WHEN)})
         self.assertEqual(self.gh.closures[1], "未闭环")
-        self.gh.closed_keys = set(state["items"])
+        self.gh.closed_keys = {key for key, item in state["items"].items()
+                               if item["status"] == "已闭环"}
         for forged in ("未闭环", None):
             self.gh.closures[1] = forged
             self.assertEqual(snapshot(self.gh, state)[0]["items"], state["items"])

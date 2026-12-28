@@ -36,18 +36,43 @@
         "additionalProperties": false,
         "required": [
           "status",
-          "closed_at",
           "updated_at"
         ],
         "properties": {
           "status": {
-            "const": "已闭环"
+            "enum": [
+              "已闭环",
+              "适配中"
+            ],
+            "default": "适配中"
           },
           "closed_at": {
             "$ref": "#/$defs/time"
           },
           "updated_at": {
             "$ref": "#/$defs/time"
+          }
+        },
+        "if": {
+          "properties": {
+            "status": {
+              "const": "已闭环"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        "then": {
+          "required": [
+            "closed_at"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "closed_at"
+            ]
           }
         }
       }

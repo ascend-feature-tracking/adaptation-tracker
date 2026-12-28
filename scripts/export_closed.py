@@ -3,7 +3,7 @@ import sys
 from datetime import timezone
 from typing import NamedTuple
 
-from .common import (CLOSED, CLOSED_OPTION, CONFIG, OPEN_OPTION, Problem, now,
+from .common import (ADAPTING_OPTION, CLOSED, CLOSED_OPTION, CONFIG, OPEN_OPTION, Problem, now,
                      save, strict_json, timestamp, validate)
 from .create_issue import tracking_key
 from .manage_project import GitHub
@@ -43,13 +43,21 @@ def apply_decision(items, revoked, decision, instant):
     key = decision.key
     if decision.value == CLOSED_OPTION:
         at = decision.at or instant
-        items.setdefault(key, dict(status=CLOSED_OPTION, closed_at=at, updated_at=at))
+        current = items.get(key)
+        if current is None or current["status"] != CLOSED_OPTION:
+            items[key] = dict(status=CLOSED_OPTION, closed_at=at, updated_at=at)
         revoked.discard(key)
     elif decision.value == OPEN_OPTION:
-        if items.pop(key, None) is not None:
+        current = items.get(key)
+        if current is not None and current["status"] == CLOSED_OPTION:
+            del items[key]
             revoked.add(key)
     else:
         raise Problem("未知闭环指令")
+
+
+def closed_keys(items):
+    return {key for key, item in items.items() if item["status"] == CLOSED_OPTION}
 
 
 def snapshot(gh, previous, decision=None, *, sync=False):
@@ -57,15 +65,16 @@ def snapshot(gh, previous, decision=None, *, sync=False):
     rows, problems, _ = inventory(gh)
     items = previous["items"].copy()
     revoked = set(previous["revoked_keys"])
-    if items.keys() - rows.keys():
+    if closed_keys(items) - rows.keys():
         problems.append((0, "已发布任务不可见或标识丢失，禁止推断撤销"))
     if problems:
         return None, problems
     if sync:
         if decision is not None:
             raise Problem("必须先成功发布快照才能同步看板")
+        closed = closed_keys(items)
         for key, (_, item, archived, closure) in rows.items():
-            expected = CLOSED_OPTION if key in items else OPEN_OPTION
+            expected = CLOSED_OPTION if key in closed else OPEN_OPTION
             if not archived and closure != expected:
                 gh.set_closure(item, expected)
         return previous, []
@@ -117,17 +126,27 @@ def refresh(gh, previous):
     rows, problems, issue_ids = inventory(gh)
     items = previous["items"].copy()
     revoked = set(previous["revoked_keys"])
-    if items.keys() - rows.keys():
+    if closed_keys(items) - rows.keys():
         problems.append((0, "已发布任务不可见或标识丢失，禁止推断撤销"))
     if problems:
         return None, problems
-    for decision in new_decisions(gh, previous, issue_ids):
+    decisions = new_decisions(gh, previous, issue_ids)
+    for decision in decisions:
         if decision.key not in rows or rows[decision.key][0] != decision.issue_id:
             raise Problem("评论与当前 Issue 的追踪标识不一致")
-        apply_decision(items, revoked, decision, now())
+    instant = now()
+    for decision in decisions:
+        apply_decision(items, revoked, decision, instant)
+    for key in list(items):
+        if items[key]["status"] == ADAPTING_OPTION and (key not in rows or key in revoked):
+            del items[key]
+    for key in rows:
+        if key not in revoked and key not in items:
+            # Use the previous snapshot time as the baseline so a closure comment
+            # created at the same second as the new entry still advances updated_at.
+            items[key] = dict(status=ADAPTING_OPTION, updated_at=previous["generated_at"])
     if items == previous["items"] and revoked == set(previous["revoked_keys"]):
         return previous, []
-    instant = now()
     if timestamp(instant) <= timestamp(previous["generated_at"]):
         raise Problem("快照时间未推进")
     output = dict(schema_version=1, generated_at=instant, items=items, revoked_keys=sorted(revoked))
@@ -148,7 +167,9 @@ def run(write=False, *, sync=False):
             raise SystemExit(1)
         if write and output != previous:
             save(CLOSED, output)
-        print(f"闭环 {len(output['items'])} 项，撤销 {len(output['revoked_keys'])} 项")
+        closed = len(closed_keys(output["items"]))
+        print(f"闭环 {closed} 项，适配中 {len(output['items']) - closed} 项，"
+              f"撤销 {len(output['revoked_keys'])} 项")
     except Problem as exc:
         raise SystemExit(str(exc)) from None
 

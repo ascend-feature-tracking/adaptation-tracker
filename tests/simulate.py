@@ -66,7 +66,7 @@ if __name__ == "__main__":
     assert process(raw, lambda: gh)["result"] == "existing"
     empty = dict(schema_version=1, generated_at="2025-01-01T00:00:00Z", items={}, revoked_keys=[])
     state, errors = snapshot(gh, empty, Decision(strict_json(raw)["tracking_key"], "1", "已闭环"))
-    gh.closed_keys = set(state["items"])
+    gh.closed_keys = {key for key, item in state["items"].items() if item["status"] == "已闭环"}
     assert not errors and strict_json(raw)["tracking_key"] in state["items"]
     assert process(raw, lambda: gh)["result"] == "closed"
     print("隔离演练通过，创建、初始化、复用、闭环及回执均符合预期")

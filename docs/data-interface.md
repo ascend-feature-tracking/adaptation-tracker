@@ -103,9 +103,9 @@ encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
 调用 `GET /contents/data/closed-results.json?ref=main`，使用 `Accept: application/vnd.github.raw+json` 可直接读取文件。也可以用默认 JSON 响应，检查 encoding 为 base64 后解码 content。可保存 ETag 并发送 If-None-Match，304 时保持本地状态。
 
 1. 校验版本、Schema、时间戳、业务键和来源白名单。按带时区的时间比较 generated_at，拒绝过期快照。下载、解析或校验失败时保留上一份有效数据。
-2. 按 tracking_key 与 updated_at 幂等更新。`items` 的每条记录只有 `status`（固定为「已闭环」）、`closed_at` 和 `updated_at`。后两者取该闭环指令评论的创建时间，重复确认不变。
-3. `revoked_keys` 逐项记录显式撤销的组织闭环，保留雷达原始分析和立项历史。撤销标识持续保留到该任务再次成功发布。不得将缺少标识、空列表、权限失败或单次拉取失败解释为撤销。键同时出现在 `items` 与 `revoked_keys` 时拒绝整份快照。
-4. 先在暂存区完成全量校验，再原子替换展示数据。只渲染 `status`、`closed_at`、`updated_at` 和撤销标记这些公开字段，不展示 Issue 链接、人员或其他内部信息。
+2. 按 tracking_key 与 updated_at 幂等更新。`items` 覆盖组织当前已追踪且未显式撤销的任务，每条记录的 `status` 只有「已闭环」和默认值「适配中」两种取值。`已闭环` 表示授权成员已确认闭环，必须带 `closed_at` 和 `updated_at`，两者取该闭环指令评论的创建时间，重复确认不变；其余任务一律为「适配中」，只带 `updated_at`，不带 `closed_at`。`updated_at` 是该条目的最近更新时间：`已闭环` 取闭环指令评论的创建时间，`适配中` 取该条目首次纳入快照时的基线时间（上一份快照的 `generated_at`），无变化时保持不变。
+3. `revoked_keys` 逐项记录显式撤销的组织闭环，保留雷达原始分析和立项历史。撤销标识持续保留到该任务再次成功发布；撤销后的任务不属于 `items`，个人雷达按原规则归为「未闭环」。不得将缺少标识、空列表、权限失败或单次拉取失败解释为撤销。键同时出现在 `items` 与 `revoked_keys` 时拒绝整份快照。
+4. 个人侧保留原有的三种闭环状态：按 `status == "已闭环"` 判断闭环，`items` 中 `status` 为「已闭环」的显示「已闭环」，为「适配中」的显示「适配中」；`revoked_keys` 中的任务以及尚未出现在快照里的任务显示「未闭环」。旧版快照中 `items` 仅包含「已闭环」条目，仍按同样规则兼容；已同步的已闭环条目不会因新快照缺失而撤销，只有显式撤销才移除。先在暂存区完成全量校验，再原子替换展示数据。只渲染 `status`、`closed_at`、`updated_at` 和撤销标记这些公开字段，不展示 Issue 链接、人员或其他内部信息。
 
 组织侧只在每周一北京时间 23:17 定时或主动手动运行时，读取上次快照生成之后的新闭环评论并更新快照，随后同步看板；评论不再即时触发。个人侧随后即可同步。项目确认与撤销操作见[协作规范](workflow.md)。
 
