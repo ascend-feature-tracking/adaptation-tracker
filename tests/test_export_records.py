@@ -129,7 +129,7 @@ class RecordTests(unittest.TestCase):
 
     def test_split_statuses_refresh_legacy_records_without_changing_markdown(self):
         old = records.export(EMPTY, [issue(tracking_status="暂缓追踪")], "publish", None, T1)
-        for status in ("待前置", "不在本项目修改", "待分析"):
+        for status in ("待前置", "不在本项目修改", "待分析", "待进一步分析"):
             with self.subTest(status=status):
                 row = issue(tracking_status=status)
                 refreshed = records.export(old, [row], "refresh", None, T2)
@@ -138,6 +138,13 @@ class RecordTests(unittest.TestCase):
                                  dict(markdown=NOTE, status=status, updated_at=T2))
                 self.assertEqual(refreshed["revoked_keys"], [])
                 self.assertEqual(records.export(refreshed, [row], "refresh", None, T3), refreshed)
+
+    def test_analysis_status_rename_refreshes_without_changing_markdown(self):
+        old = records.export(EMPTY, [issue(tracking_status="待分析")], "publish", None, T1)
+        refreshed = records.export(old, [issue(tracking_status="待进一步分析")], "refresh", {A}, T2)
+        self.assertEqual(refreshed["items"][A],
+                         dict(markdown=NOTE, status="待进一步分析", updated_at=T2))
+        self.assertEqual(refreshed["revoked_keys"], old["revoked_keys"])
 
     def test_authorization_and_workflow(self):
         self.assertEqual(records.authorize(self.event, self.env), ("preview", None))
