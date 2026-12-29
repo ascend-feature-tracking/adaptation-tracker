@@ -62,7 +62,7 @@ class GitHub:
             raise Problem("运行仓库与配置不匹配")
         query = """query($org:String!,$n:Int!,$field:String!,$closure:String!){
           organization(login:$org){ projectV2(number:$n){
-            id closed public field(name:$field){ ... on ProjectV2SingleSelectField {
+            id closed field(name:$field){ ... on ProjectV2SingleSelectField {
               id options { id name }
             }}
             closure:field(name:$closure){ ... on ProjectV2SingleSelectField {
@@ -73,8 +73,8 @@ class GitHub:
         p = self.graph(query, org=self.repo.split("/")[0], n=CONFIG["project_number"],
                        field=CONFIG["status_field"],
                        closure=CONFIG["closure_field"])["organization"]["projectV2"]
-        if not p or p["closed"] or p["public"] or not p["field"]:
-            raise Problem("Project 不存在、已关闭、非私有或状态字段不可用")
+        if not p or p["closed"] or not p["field"]:
+            raise Problem("Project 不存在、已关闭或状态字段不可用")
         self.project = p["id"]
         self.field = p["field"]["id"]
         self.options = {x["name"]: x["id"] for x in p["field"]["options"]}

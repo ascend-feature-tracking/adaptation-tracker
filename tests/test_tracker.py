@@ -389,6 +389,16 @@ class TrackerTests(unittest.TestCase):
         gh.set_closure("i", "未闭环")
         self.assertEqual(graph.call_args.kwargs, dict(p="p", i="i", f=CONFIG["closure_field_id"], v="open"))
 
+    @patch.dict("os.environ", TRACKER_TOKEN="test", GITHUB_REPOSITORY=CONFIG["tracker"])
+    @patch.object(GitHub, "graph")
+    def test_public_project_is_allowed(self, graph):
+        graph.return_value = {"organization": {"projectV2": dict(
+            id="p", closed=False, public=True,
+            field=dict(id="progress", options=[dict(name="评估中", id="initial")]),
+            closure=dict(id=CONFIG["closure_field_id"], options=[
+                dict(name="未闭环", id="open"), dict(name="已闭环", id="closed")]))}}
+        self.assertEqual(GitHub().project, "p")
+
     def test_rest_and_graph_pagination(self):
         gh = object.__new__(GitHub)
         gh.repo, gh.project, gh.token = CONFIG["tracker"], "p", None
