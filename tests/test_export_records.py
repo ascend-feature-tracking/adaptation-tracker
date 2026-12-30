@@ -20,6 +20,7 @@ T0 = "2025-01-01T00:00:00Z"
 T1 = "2025-01-02T00:00:00Z"
 T2 = "2025-01-03T00:00:00Z"
 T3 = "2025-01-04T00:00:00Z"
+T4 = "2025-01-05T00:00:00Z"
 EMPTY = dict(schema_version=1, generated_at=T0, items={}, revoked_keys=[])
 NOTE = ("**实际适配方案**\n复用接口。\n\n**验收清单**\n- [x] 核对范围\n- [ ] 实测\n\n"
         "**关联的 Ascend 适配 PR**\n[PR](https://github.com/vllm-project/vllm-ascend/pull/42)\n\n"
@@ -83,7 +84,9 @@ class RecordTests(unittest.TestCase):
             with self.subTest(text=repr(text[:20])):
                 row = issue(text=text)
                 self.assertIsNotNone(records.publication_problem(text))
-                self.assertEqual(records.export(EMPTY, [row], "sync", None, T1), EMPTY)
+                result = records.export(EMPTY, [row], "sync", None, T1)
+                self.assertEqual(result["items"][A],
+                                 dict(markdown="", status="适配中", updated_at=T1))
                 with self.assertRaises(Problem):
                     records.export(EMPTY, [row], "sync", {A}, T1)
 
@@ -195,8 +198,29 @@ class RecordTests(unittest.TestCase):
         mixed = records.export(revoked, [issue(), unpublished], "sync", None, T3)
         self.assertEqual(set(mixed["items"]), {B})
         self.assertEqual(mixed["revoked_keys"], [A])
-        self.assertEqual(records.export(old, [issue(text="待补充", tracking_status="适配中")],
-                                        "sync", None, T2), old)
+        status_only = records.export(old, [issue(text="待补充", tracking_status="适配中")],
+                                     "sync", None, T2)
+        self.assertEqual(status_only["items"][A],
+                         dict(markdown=NOTE, status="适配中", updated_at=T2))
+
+    def test_sync_includes_issues_without_valid_records(self):
+        old = records.export(EMPTY, [issue(tracking_status="待适配")], "sync", None, T1)
+        emptied = issue(text="待补充", tracking_status="适配中")
+        retained = records.export(old, [emptied], "sync", None, T2)
+        self.assertEqual(retained["items"][A],
+                         dict(markdown=NOTE, status="适配中", updated_at=T2))
+
+        unrecorded = issue(key=B, text="_No response_", number=2, tracking_status="评估中")
+        result = records.export(retained, [emptied, unrecorded], "sync", None, T3)
+        self.assertEqual(result["items"][A], retained["items"][A])
+        self.assertEqual(result["items"][B],
+                         dict(markdown="", status="评估中", updated_at=T3))
+        self.assertEqual(records.export(result, [emptied, unrecorded], "sync", None, T3), result)
+
+        broken = issue(key=B, text=NOTE + "\n### 实际适配记录\n重复", number=2, tracking_status="不适配")
+        result = records.export(result, [emptied, broken], "sync", None, T4)
+        self.assertEqual(result["items"][B],
+                         dict(markdown="", status="不适配", updated_at=T4))
 
     def test_preview_never_writes_and_withdrawal_needs_no_issue_read(self):
         with tempfile.TemporaryDirectory() as tmp:

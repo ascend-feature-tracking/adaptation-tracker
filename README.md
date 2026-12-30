@@ -25,7 +25,7 @@
 | `receive-batch.yml` | 手动或 API | 从指定 inbox 提交读取请求，每批一次初始化，逐条立项并上传统一回执 |
 | `check-consistency.yml` | 每天 22:37 或手动 | 只读，发现异常时失败并指出组织内 Issue 编号 |
 | `export-closed.yml` | 每周一 23:17 或手动 | 定时或手动运行时扫描新闭环评论并更新快照，再读取 Issue 同步项目闭环字段 |
-| `export-records.yml` | 每周一 23:27 或授权成员手动 | 默认预检。定时或 `sync` 新增有效记录、更新已有记录和 Status；撤回由授权成员手动执行 |
+| `export-records.yml` | 每周一 23:27 或授权成员手动 | 默认预检。定时或 `sync` 无条件同步全部追踪 Issue 的 Status，并新增或更新有效记录；撤回由授权成员手动执行 |
 | `test.yml` | push（排除 inbox）、PR 或手动 | 离线测试，不需要 App 私钥 |
 
 业务工作流只在 main 执行，共用同一个并发队列。定时任务可能延迟，以 Actions 实际运行结果为准。

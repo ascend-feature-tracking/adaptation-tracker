@@ -57,7 +57,8 @@ def checked(doc):
             raise Problem("适配记录与撤回冲突")
     for key, item in doc["items"].items():
         check_key(key)
-        if timestamp(item["updated_at"]) > generated or publication_problem(item["markdown"]):
+        problem = publication_problem(item["markdown"]) if item["markdown"] else None
+        if timestamp(item["updated_at"]) > generated or problem:
             raise Problem("适配记录时间或格式不符合约定")
     return doc
 
@@ -110,20 +111,31 @@ def export(previous, issues, action, targets, instant, status_of=None):
             seen.add(key)
             if targets is None and key in revoked:
                 continue  # Only a deliberate, targeted publication can restore a withdrawal.
-            text = extract(body)
-            if not text:
-                print(f"Issue #{int(issue['number'])} 无有效记录，保留原结果")
-                continue
-            reason = publication_problem(text)
-            if reason:
-                print(f"Issue #{int(issue['number'])} {reason}，保留原结果")
-                if targets is not None:
-                    raise Problem("指定记录不能同步")
+            try:
+                text = extract(body)
+            except Problem as exc:
+                text, reason = "", str(exc)
+            else:
+                reason = publication_problem(text) if text else None
+            if targets is not None and reason:
+                raise Problem("指定记录不能同步")
+            if key in revoked and (not text or reason):
+                print(f"Issue #{int(issue['number'])} 无有效记录，无法恢复撤回")
                 continue
             status = project_status(issue, status_of)
             current = items.get(key)
-            if current is None or current.get("markdown") != text or current.get("status") != status:
-                items[key] = dict(markdown=text, status=status, updated_at=instant)
+            if text and not reason:
+                markdown = text
+            elif current is not None:
+                markdown = current["markdown"]
+            else:
+                markdown = ""
+            if reason:
+                print(f"Issue #{int(issue['number'])} {reason}，仅同步 Status")
+            elif not text:
+                print(f"Issue #{int(issue['number'])} 无有效记录，仅同步 Status")
+            if current is None or current.get("markdown") != markdown or current.get("status") != status:
+                items[key] = dict(markdown=markdown, status=status, updated_at=instant)
                 revoked.discard(key)
                 print(f"Issue #{int(issue['number'])} 有可同步的变更")
         if targets and targets - seen:

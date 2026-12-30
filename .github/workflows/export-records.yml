@@ -3,13 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: 预检、同步或撤回实际适配记录
+        description: 预检、同步或撤回实际适配记录与追踪状态
         type: choice
         options: [preview, sync, withdraw]
         default: preview
         required: true
       keys:
-        description: 上游仓库全名#编号，多个用英文逗号分隔。all 批量预检或同步，不恢复已撤回项
+        description: 上游仓库全名#编号，多个用英文逗号分隔。all 批量预检或同步全部匹配 Issue，不恢复已撤回项
         type: string
         default: all
         required: true
