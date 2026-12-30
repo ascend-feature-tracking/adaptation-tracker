@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-30T18:34:23+08:00",
+  "generated_at": "2026-12-30T18:48:16+08:00",
   "items": {
     "sgl-project/sglang#31604": {
       "markdown": "**结论**　不适配 SGLang 的 `SGLANG_USE_MLA_ABSORB_BF16` 开关。当前 Ascend MLA 无需通过这个开关阻止再次量化。\n\n**不适配原因**　上游针对 gfx95 上 Quark 将 BF16 的 `kv_b_proj` 再量化为 MXFP4 的路径，原本已打包的 MXFP4 权重不受该开关影响。[Ascend MLA 入口](https://github.com/vllm-project/vllm-ascend/blob/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb/vllm_ascend/ops/mla.py#L172-L265) 将投影交给设备实现。[当前 MLA V1 权重处理](https://github.com/vllm-project/vllm-ascend/blob/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb/vllm_ascend/attention/mla_v1.py#L1424-L1444) 明确要求该投影使用未量化线性方法，再转换布局并拆分权重，未执行上述 Quark 再量化。\n\n**核验依据与范围**\n\n- [x] 已静态核对原始权重类型、再量化条件和目标模块入口。未做 ROCm 与 NPU 精度对照。\n\n**复查条件**　若后续 NPU 实现在加载时对 MLA 吸收权重再次量化，按原始 checkpoint 类型分别核对 BF16 保留、已量化权重处理和推理误差。\n\n[上游 SGLang #31604](https://github.com/sgl-project/sglang/pull/31604) · [vLLM-Ascend `fd1141f1`](https://github.com/vllm-project/vllm-ascend/commit/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb) · [配套 vLLM `99330f37`](https://github.com/vllm-project/vllm/commit/99330f377dc502ffdfeec5a9912aa884f61cf871)",
@@ -10,6 +10,11 @@
       "markdown": "**结论：不适配。上游为 Intel XPU（BMG/CRI）添加 AutoRound MXFP loader 和 XPU 分组 GEMM/W4A4 路径；目标插件的 MXFP4 量化执行使用 Ascend 内核和 Ascend checkpoint 方案，没有 XPU 依赖。**\n\n上游新增 `python/sglang/srt/layers/quantization/auto_round_mx.py`，修改 compressed-tensors 的 W4A16/W4A8 MXFP schemes、权重加载和 DeepSeek/Qwen 模型接线，面向 Intel BMG（packed grouped GEMM）与 CRI（原生 W4A4）。vLLM-Ascend 已有自己的 Ascend MXFP4 量化方法（如 [`w4a16_mxfp4.py`](https://github.com/vllm-project/vllm-ascend/blob/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1/vllm_ascend/quantization/methods/wna16/w4a16_mxfp4.py)、[`w4a4_mxfp4.py`](https://github.com/vllm-project/vllm-ascend/blob/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1/vllm_ascend/quantization/methods/w4a4/w4a4_mxfp4.py)），但没有 Intel XPU grouped GEMM、CRI W4A4 或 AutoRound MXFP loader。因此不能直接移植该 PR，也不能声称支持其 checkpoint。\n\n- [x] 静态核对上游 17 个文件、目标 Ascend 量化方案和依赖；未发现 XPU 执行路径。\n- [ ] 未在 NPU 上运行 Intel 内核；该内核和依赖不存在于 Ascend。\n- 复查条件：若目标新增 AutoRound MXFP 导出加载，需要单独设计 Ascend 量化方案并用匹配 checkpoint 做精度/性能验证。\n\n[上游 SGLang #35441](https://github.com/sgl-project/sglang/pull/35441) · [vLLM-Ascend `bfb72e0`](https://github.com/vllm-project/vllm-ascend/commit/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1) · [配套 vLLM `f990bbe`](https://github.com/vllm-project/vllm/commit/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1)",
       "status": "不适配",
       "updated_at": "2026-12-24T16:15:25+08:00"
+    },
+    "sgl-project/sglang#37208": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
     },
     "sgl-project/sglang#37806": {
       "markdown": "**结论：已覆盖（默认 safetensors loader 路径），无独立改动。**\n\n配套 vLLM [15ed2a49](https://github.com/vllm-project/vllm/commit/15ed2a49b51113cbb94e5f10b1c2ad35ef31a034) 的 `LoadConfig.safetensors_load_strategy` 默认 `None`：在 NFS/Lustre/WekaFS 上且 checkpoint 不超过可用 RAM 的 90% 时，`safetensors_weights_iterator` 自动启用 page-cache 预取；显式 `lazy` 关闭、`prefetch` 强制。Ascend 的默认 `auto`/`safetensors` 路径复用上游 `DefaultModelLoader`。对应 [SGLang #37806](https://github.com/sgl-project/sglang/pull/37806)。\n\n- [x] 静态核对 `load.py`、`weight_utils.py` 和 Ascend 默认 loader 接线。\n- [x] CPU 探针：NFS4/Lustre/ext4、95%/100%、None/lazy/prefetch 六组分支全部通过，权重值一致。\n- [x] 实机：单张 A3、远程已有 `Qwen3-1.7B`（NFS，3.78 GiB）：日志 `Filesystem type for checkpoints: NFS`，自动 `Prefetching checkpoint files into page cache started (num_threads=8, block_size=16777216)`，4.36 s 完成；3 个请求均返回非空文本，退出 0。\n- 边界：共享 PLE/Engram 的 `filter_unused_checkpoint_weights` 专用补丁要求 lazy 并手工迭代 `safe_open`，不属于默认 loader 覆盖范围；未改该路径，也不宣称其收益。\n\n[上游 SGLang #37806](https://github.com/sgl-project/sglang/pull/37806) · [vLLM-Ascend 579dfbb8](https://github.com/vllm-project/vllm-ascend/commit/579dfbb8d9c6dff85edd16686a4761b4b80808d7) · [配套 vLLM 15ed2a49](https://github.com/vllm-project/vllm/commit/15ed2a49b51113cbb94e5f10b1c2ad35ef31a034)",
@@ -25,6 +30,11 @@
       "markdown": "**DSA token 分片与 DCP KV 聚合的组合仍在评估。**\n\n[SFA 分派](https://github.com/vllm-project/vllm-ascend/blob/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb/vllm_ascend/attention/context_parallel/sfa_cp.py#L607-L632)已支持 KV gather 和 query gather。[KV 聚合路径](https://github.com/vllm-project/vllm-ascend/blob/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb/vllm_ascend/attention/context_parallel/sfa_cp.py#L970-L1003)与 [V4.1 DSA](https://github.com/vllm-project/vllm-ascend/blob/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb/vllm_ascend/attention/context_parallel/dsa_v41_dcp.py) 的缓存布局及分片所有权不同。现有覆盖不足以确认两项能力可安全组合。\n\n- [x] CPU 单测通过 SFA DCP 124 项、V4.1 DSA 9 项，覆盖已有分支。未触发组合路径的实机通信。\n- [ ] 以 DCP=1 为参考，在 DCP=2 下对照 KV 和 query 两种聚合。覆盖短前缀、跨越 top-k 阈值、单请求和多请求，核对因果裁剪、分片行序、输出与草稿模型回退。\n\n跟进 [TP ShardQ #22503](https://github.com/vllm-project/vllm-ascend/pull/22503)、[DSA-CP #16974](https://github.com/vllm-project/vllm-ascend/pull/16974)、[量化 KV 布局 #19198](https://github.com/vllm-project/vllm-ascend/pull/19198) 和 [DCP 索引缓存 #22215](https://github.com/vllm-project/vllm-ascend/pull/22215)。待布局稳定后决定是否需要独立补丁。\n\n[上游 SGLang #44321](https://github.com/sgl-project/sglang/pull/44321) · [vLLM-Ascend `fd1141f1`](https://github.com/vllm-project/vllm-ascend/commit/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb) · [配套 vLLM `99330f37`](https://github.com/vllm-project/vllm/commit/99330f377dc502ffdfeec5a9912aa884f61cf871)\n\n<!-- batch-20261222-assessment -->\n**结论：暂缓追踪。** 暂缓原因：上游组合了 token 分片与 DCP KV gather，并按前缀和草稿角色限制因果裁剪。Ascend 的 SFA 和 V4.1 DSA 分别管理 query、KV 和压缩索引，尚无将整套组合安全打开的依据。\n\n**已验证与缺口：** 双卡 HCCL 同一组 6 项通过；验证了 query gather 的 rank 与 head 布局，未覆盖 token-shard、短前缀的因果边界或 draft 回退。\n\n**继续追踪条件：** 待 DSA/DCP 关联实现布局稳定，用 DCP=1/2 对拍短长前缀、主模型与草稿 logits。\n\n[上游变更](https://github.com/sgl-project/sglang/pull/44321) · [vllm_ascend/attention/context_parallel/sfa_cp.py](https://github.com/vllm-project/vllm-ascend/blob/2474d96fa6ce0d86dcddfda85d7a12f3b2999de2/vllm_ascend/attention/context_parallel/sfa_cp.py) · [vllm_ascend/attention/context_parallel/dsa_v41_dcp.py](https://github.com/vllm-project/vllm-ascend/blob/2474d96fa6ce0d86dcddfda85d7a12f3b2999de2/vllm_ascend/attention/context_parallel/dsa_v41_dcp.py) · [关联社区 PR](https://github.com/vllm-project/vllm-ascend/pull/19198)\n<!-- /batch-20261222-assessment -->",
       "status": "待前置",
       "updated_at": "2026-12-26T18:44:42+08:00"
+    },
+    "sgl-project/sglang#44702": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
     },
     "sgl-project/sglang#46906": {
       "markdown": "**结论：不适配。上游支持 SGLang DFlash 的 Bolt E4B NVFP4 草稿（自带 NVFP4 LM head、滑动窗口元数据）；Ascend 当前没有 NVFP4 执行内核，DFlash 使用 ACLGraph 和 Ascend 支持的量化格式。**\n\n上游修改 `python/sglang/srt/models/dflash.py`、`speculative/dflash_utils.py`、`dflash_worker_v2.py` 等，支持 `NVIDIA-Nemotron-3.5-Bolt-E4B-BF16-DFlash-NVFP4` 草稿的自带 NVFP4 输出头、`has_own_lm_head` 校验和显式 sliding-window 元数据。目标插件有 [`AscendDFlashSpeculator`](https://github.com/vllm-project/vllm-ascend/blob/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1/vllm_ascend/worker/v2/spec_decode/dflash/speculator.py#L112) 和 [`DFlashAclGraphManager`](https://github.com/vllm-project/vllm-ascend/blob/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1/vllm_ascend/worker/v2/spec_decode/dflash/aclgraph.py#L28)，但没有 NVFP4 执行内核（[`dsa_v1.py`](https://github.com/vllm-project/vllm-ascend/blob/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1/vllm_ascend/attention/dsa_v1.py#L262) 注明 `nvfp4` 没有 Ascend build），也没有该 Bolt E4B 模型/checkpoint 路径。\n\n- [x] 静态核对上游 7 个文件、目标 DFlash 和量化路径；未发现 NVFP4 执行器。\n- [ ] 未加载 Bolt E4B/NVFP4 权重；目标不支持该量化格式。\n- 复查条件：若 Ascend 增加 NVFP4 内核并适配该模型，再分别验证权重加载、自带 LM head、滑动窗口元数据及投机精度。\n\n[上游 SGLang #46906](https://github.com/sgl-project/sglang/pull/46906) · [vLLM-Ascend `bfb72e0`](https://github.com/vllm-project/vllm-ascend/commit/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1) · [配套 vLLM `f990bbe`](https://github.com/vllm-project/vllm/commit/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1)",
@@ -186,6 +196,16 @@
       "status": "不适配",
       "updated_at": "2026-12-24T16:15:25+08:00"
     },
+    "sgl-project/sglang#54949": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
+    "sgl-project/sglang#55084": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
     "sgl-project/sglang#55472": {
       "markdown": "**实际适配方案**\n\n[NPU 平台](https://github.com/vllm-project/vllm-ascend/blob/72a3fb8bd96d59768ef6d24b00a2b0deeb5d088c/vllm_ascend/platform.py#L241) 沿用 vLLM 的[准入与并发实现](https://github.com/vllm-project/vllm/blob/c5e0ae883657bf60ef160c7bbd2f49a244a0fb51/vllm/v1/executor/multiproc_executor.py#L344)。普通多秩 spawn 在未启用 NUMA 绑定时可并行启动 worker。[CoreEngineProcManager](https://github.com/vllm-project/vllm/blob/c5e0ae883657bf60ef160c7bbd2f49a244a0fb51/vllm/v1/engine/utils.py#L320) 逐秩修改共享设备映射，直接并行启动 DP 核心会引入配置竞争。\n\nCPU 隔离测试用四个真实 spawn 子进程，各携带 140 KiB 参数，退出码均为 0。另在启动函数中注入 rank 2 故障，成功句柄仍按 0、1、3 保留。fork、单秩、CPU 与 NUMA 绑定保护分支通过。\n\n**关联的 Ascend 适配 PR**\n\n无独立 Ascend PR。相关 [vLLM #39414](https://github.com/vllm-project/vllm/pull/39414) 已关闭未合入，[vLLM #67851](https://github.com/vllm-project/vllm/issues/67851) 记录 NUMA 启动竞争。\n\n**阻塞及依赖**\n\n未执行多卡端到端和启动时延对照。若继续优化 DP 启动，需先隔离各秩配置，再核对物理卡映射、NUMA 绑定和失败回收。",
       "status": "待进一步分析",
@@ -236,6 +256,16 @@
       "status": "待前置",
       "updated_at": "2026-12-26T18:44:42+08:00"
     },
+    "sgl-project/sglang#56282": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
+    "sgl-project/sglang#56503": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
     "sgl-project/sglang#56653": {
       "markdown": "<!-- batch-20261222-assessment -->\n**结论：暂缓追踪。** 暂缓原因：SGLang 在多步 DSA 草稿解码中让同 batch size 共享 CUDA graph metadata。Ascend DSA 使用自己的元数据和 ACL 图路径，所需可写区与跨步别名安全性尚未证明。\n\n**已验证与缺口：** 核对元数据生命周期与 draft 上下文，没有测得 Ascend 重复分配规模。\n\n**继续追踪条件：** 采集多步 MTP 图的地址、可写字段和峰值显存，再验证跨步共享与回退。\n\n[上游变更](https://github.com/sgl-project/sglang/pull/56653) · [vllm_ascend/attention/dsa_v41.py](https://github.com/vllm-project/vllm-ascend/blob/2474d96fa6ce0d86dcddfda85d7a12f3b2999de2/vllm_ascend/attention/dsa_v41.py) · [vllm_ascend/attention/context_parallel/dsa_v41_dcp.py](https://github.com/vllm-project/vllm-ascend/blob/2474d96fa6ce0d86dcddfda85d7a12f3b2999de2/vllm_ascend/attention/context_parallel/dsa_v41_dcp.py)\n<!-- /batch-20261222-assessment -->",
       "status": "待进一步分析",
@@ -245,6 +275,16 @@
       "markdown": "**结论：当前不适用，无独立改动。**\n\n上游 [SGLang #56851](https://github.com/sgl-project/sglang/pull/56851) 只优化 SGLang `QwenVLImageProcessor` 的 Qwen-VL fast-path：在 I/O 线程复制 tokenizer 预分词图像提示，并与图片准备并行。目标基线 [vLLM-Ascend 579dfbb8](https://github.com/vllm-project/vllm-ascend/commit/579dfbb8d9c6dff85edd16686a4761b4b80808d7) 与配套 vLLM [15ed2a49](https://github.com/vllm-project/vllm/commit/15ed2a49b51113cbb94e5f10b1c2ad35ef31a034) 没有 `QwenVLImageProcessor`、`compose_image_artifacts`、`_cached_image_prompt_template` 等符号；目标的 Qwen-VL 预处理是 vLLM 多模态处理器注册的包装，没有该 SGLang artifact cache/预分词 fast-path。无需修改代码或 NPU 验证。\n\n- [x] 静态核对上游 3 个文件与目标两仓库符号/调用链。\n- 复查条件：若目标引入同类 Qwen-VL fast-path，再验证多图占位顺序、输出一致、共享 tokenizer padding 隔离与首 token 时延。\n\n[上游 SGLang #56851](https://github.com/sgl-project/sglang/pull/56851) · [vLLM-Ascend 579dfbb8](https://github.com/vllm-project/vllm-ascend/commit/579dfbb8d9c6dff85edd16686a4761b4b80808d7)",
       "status": "不适配",
       "updated_at": "2026-12-30T17:32:32+08:00"
+    },
+    "sgl-project/sglang#57246": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
+    "sgl-project/sglang#57254": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
     },
     "sgl-project/sglang#57369": {
       "markdown": "**结论：不适配。改动复用 SGLang DFlashAuxGraphRunner 的 CUDA graph capture stream 以保留 NVIDIA PDL overlap，Ascend 使用 ACLGraph，没有该 CUDA stream/PDL 路径。**\n\n上游在 `python/sglang/srt/speculative/dflash_aux_graph_runner.py` 的 `capture()` 中改用 `get_or_create_global_graph_capture_stream()`；收益来自 CUDA PDL 在 Muse Spark 等 GPU 上恢复重叠。目标插件有 [`DFlashAclGraphManager`](https://github.com/vllm-project/vllm-ascend/blob/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1/vllm_ascend/worker/v2/spec_decode/dflash/aclgraph.py#L28) 和 [`AscendDFlashSpeculator`](https://github.com/vllm-project/vllm-ascend/blob/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1/vllm_ascend/worker/v2/spec_decode/dflash/speculator.py#L112)，使用 ACL 图捕获/回放，不创建或复用 CUDA stream；仓库中没有 `DFlashAuxGraphRunner` 或 `get_or_create_global_graph_capture_stream`。\n\n- [x] 静态核对上游 2 个文件、目标 DFlash ACLGraph/speculator；未发现相同捕获流路径。\n- [ ] 未在 NPU 上复测 PDL 指标；该机制在 Ascend 上不存在。\n- 复查条件：若 Ascend 引入 CUDA Graph/PDL 等价机制或独立捕获流管理，再评估流复用、依赖关系和精度。\n\n[上游 SGLang #57369](https://github.com/sgl-project/sglang/pull/57369) · [vLLM-Ascend `bfb72e0`](https://github.com/vllm-project/vllm-ascend/commit/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1) · [配套 vLLM `f990bbe`](https://github.com/vllm-project/vllm/commit/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1)",
@@ -286,10 +326,35 @@
       "status": "不适配",
       "updated_at": "2026-12-30T16:23:57+08:00"
     },
+    "sgl-project/sglang#58559": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
+    "sgl-project/sglang#58809": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
     "sgl-project/sglang#58976": {
       "markdown": "**结论**　当前不适配。GLM-4.7 的 EBNF 工具约束缓存应在共享 vLLM 服务前端评估，Ascend 插件无需独立补丁。\n\n**不适配原因**　上游扩展 SGLang 的 `ToolCallConstraintCache`，将 full-assistant 能力纳入缓存键，并把两种 EBNF 文本计入缓存占用。vLLM 在[服务前端](https://github.com/vllm-project/vllm/blob/99330f377dc502ffdfeec5a9912aa884f61cf871/vllm/entrypoints/openai/chat_completion/serving.py#L124-L202)创建请求级解析器，通过[结构化输出参数](https://github.com/vllm-project/vllm/blob/99330f377dc502ffdfeec5a9912aa884f61cf871/vllm/entrypoints/openai/chat_completion/protocol.py#L756-L759)传递约束。Ascend 插件不负责生成这些缓存键或管理这份缓存，在设备侧增加缓存无法修复前端的跨请求隔离问题。\n\n**核验依据与范围**\n\n- [x] 已核对解析器能力、缓存键隔离和文本计费。协议字段类型变化属于 [SGLang #47018](https://github.com/sgl-project/sglang/pull/47018)。未执行跨请求隔离和吞吐测试。\n\n**复查条件**　若共享前端出现重复构造开销或跨请求约束串用，交替切换工具定义和解析器设置复现。仅当复现表明 Ascend 插件改变了约束或复用行为时，再评估插件改动。\n\n[上游 SGLang #58976](https://github.com/sgl-project/sglang/pull/58976) · [vLLM-Ascend `fd1141f1`](https://github.com/vllm-project/vllm-ascend/commit/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb) · [配套 vLLM `99330f37`](https://github.com/vllm-project/vllm/commit/99330f377dc502ffdfeec5a9912aa884f61cf871)",
       "status": "不适配",
       "updated_at": "2026-12-24T16:15:25+08:00"
+    },
+    "sgl-project/sglang#59345": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
+    "sgl-project/sglang#59570": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
+    "sgl-project/sglang#60015": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
     },
     "sgl-project/sglang#60117": {
       "markdown": "**结论：不适配。上游批处理的是 SGLang session radix cache 关闭时的 linker ingress 探测；vLLM-Ascend 的调度/前缀缓存由共享 vLLM 实现，没有 session linker/该探测路径。**\n\n上游只改 `python/sglang/srt/managers/scheduler.py`，在 session radix cache 关闭时把只带 session label 的请求前缀探测改为批量。目标插件没有 SGLang session linker；前缀缓存由共享 vLLM `vllm/v1/core/kv_cache_manager.py` 管理，Ascend 侧没有对应的 session label 调度分支。\n\n- [x] 静态核对上游 1 个文件、目标调度/前缀缓存路径；未发现对应组件。\n- [ ] 未在 NPU 上测延迟；目标不存在该路径。\n- 复查条件：若目标新增 session 标签/radix linker，再验证批量探测的条件、顺序和结果。\n\n[上游 SGLang #60117](https://github.com/sgl-project/sglang/pull/60117) · [vLLM-Ascend `bfb72e0`](https://github.com/vllm-project/vllm-ascend/commit/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1) · [配套 vLLM `f990bbe`](https://github.com/vllm-project/vllm/commit/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1)",
@@ -306,6 +371,11 @@
       "status": "不适配",
       "updated_at": "2026-12-30T17:32:32+08:00"
     },
+    "sgl-project/sglang#60182": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
     "sgl-project/sglang#60340": {
       "markdown": "**结论：不适配。上游 PR 是 SGLang mem_cache/paged allocator 的 unified-decode 路径优化，且合并差异含 98 个文件的 stack 内容；目标插件不实现这套内存池或调度器。**\n\n描述的核心改动在 SGLang `mem_cache/allocation.py`、`capacity.py`、`schedule_batch.py` 等，依赖 SGLang 的请求/页面表和 CUDA gather/store。vLLM-Ascend 的 KV 块管理由共享 vLLM `vllm/v1/core/kv_cache_manager.py` 和调度器负责，插件只做配置构建、传输池和自定义调度包装（如 [`kv_cache_config_builder.py`](https://github.com/vllm-project/vllm-ascend/blob/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1/vllm_ascend/core/kv_cache_config_builder.py)、[`dyntra_lb_scheduler.py`](https://github.com/vllm-project/vllm-ascend/blob/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1/vllm_ascend/core/dyntra_lb_scheduler.py)）；仓库中没有 `python/sglang/srt/mem_cache` 对应实现。该 PR 的 `files.json` 还包含 SGLang NPU/Qwen4 等 98 个文件（stack #60342），不是可直接移植到 vLLM-Ascend 的独立缺口。\n\n- [x] 静态核对上游 98 个文件、stack 关系、目标 KV 管理路径；未发现可直接触发的 Ascend 分支。\n- [ ] 未在 NPU 上运行 SGLang unified-decode 场景；该内存池/调度路径不存在于目标仓库。\n- 复查条件：若 vLLM-Ascend 引入独立 mem_cache 或在共享 vLLM KV 分配器中测得相同的 host 分配开销，再按真实路径做 A/B 验证。\n\n[上游 SGLang #60340](https://github.com/sgl-project/sglang/pull/60340) · [vLLM-Ascend `bfb72e0`](https://github.com/vllm-project/vllm-ascend/commit/bfb72e00ac98fc665cffaf53376b9aca4f40d3c1) · [配套 vLLM `f990bbe`](https://github.com/vllm-project/vllm/commit/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1)",
       "status": "不适配",
@@ -321,15 +391,40 @@
       "status": "不适配",
       "updated_at": "2026-12-30T17:32:32+08:00"
     },
+    "sgl-project/sglang#60534": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
+    "sgl-project/sglang#60901": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
     "sgl-project/sglang#61081": {
       "markdown": "**结论：当前不适用，无独立改动。**\n\n上游 [SGLang #61081](https://github.com/sgl-project/sglang/pull/61081) 把 SGLang `multimodal_gen` 的 KL VAE `blend_h/v/t` 逐行循环改为 `common.py` 的 `blend_tile_overlap` 向量化切片，并新增逐位一致测试。目标基线 [vLLM-Ascend 579dfbb8](https://github.com/vllm-project/vllm-ascend/commit/579dfbb8d9c6dff85edd16686a4761b4b80808d7) 与配套 vLLM 无 `multimodal_gen`、`AutoencoderKL`、`autoencoder_kl`、`blend_tile_overlap`、tiled blend 路径；目标中的 `DiffusionGemma` 是语言模型适配，不是 SGLang 扩散 VAE。无独立改动，不需要 NPU/模型。\n\n- [x] 静态核对上游 4 个文件与两仓库符号。\n- 复查条件：若目标引入 SGLang multimodal_gen VAE 或同类 tiled blend。\n\n[上游 SGLang #61081](https://github.com/sgl-project/sglang/pull/61081) · [vLLM-Ascend 579dfbb8](https://github.com/vllm-project/vllm-ascend/commit/579dfbb8d9c6dff85edd16686a4761b4b80808d7)",
       "status": "不适配",
       "updated_at": "2026-12-30T17:32:32+08:00"
     },
+    "sgl-project/sglang#61137": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
+    "sgl-project/sglang#61144": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
     "vllm-project/vllm#57294": {
       "markdown": "**结论**　不适配 Qwen3.8-Flash-Next 的 x86 CPU 后端补丁。配套 vLLM 已包含该提交，Ascend 无需新增 CPU 内核或切换模型入口。\n\n**不适配原因**　上游新增 AMX、AVX-512 的 QSA、GDN、MoE 等内核及 CPU 贪心采样。[模型分派](https://github.com/vllm-project/vllm/blob/99330f377dc502ffdfeec5a9912aa884f61cf871/vllm/models/qwen4_exp/__init__.py#L22-L57) 只在 `current_platform.is_cpu()` 成立时选择 CPU 实现。Ascend 使用 NPU 路径，不满足该条件，也不执行这些指令。该判断仅涉及 CPU 补丁，不能据此推断 NPU 整模验证结果。\n\n**核验依据与范围**\n\n- [x] 已核对合入关系及 CPU、NPU 模型分派。未执行 AMX 或 NPU 整模测试。\n\n**复查条件**　若同一模型在 NPU 上出现异常，先确定实际模型类及 QSA、GDN、PLE 或采样分支，再根据 NPU 复现结果单独评估。\n\n[上游 vLLM #57294](https://github.com/vllm-project/vllm/pull/57294) · [vLLM-Ascend `fd1141f1`](https://github.com/vllm-project/vllm-ascend/commit/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb) · [配套 vLLM `99330f37`](https://github.com/vllm-project/vllm/commit/99330f377dc502ffdfeec5a9912aa884f61cf871)",
       "status": "不适配",
       "updated_at": "2026-12-24T16:15:25+08:00"
+    },
+    "vllm-project/vllm#58625": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
     },
     "vllm-project/vllm#60779": {
       "markdown": "**配套 vLLM 已覆盖专家 ID 的主机查表逻辑。**\n\n[ExpertMapManager](https://github.com/vllm-project/vllm/blob/99330f377dc502ffdfeec5a9912aa884f61cf871/vllm/model_executor/layers/fused_moe/expert_map_manager.py) 同时维护主机和设备映射。全局与本地专家编号查询使用主机副本，EP 重配置时重建。Ascend 算子仍使用设备表。\n\n- [x] 配套 vLLM 的专家放置单测 6 项通过，覆盖 EP 双 rank 映射和关闭 EP 时的恒等路径。\n\n本轮未测 Ascend 多卡 EPLB 或同步耗时。如后续仍观察到专家查询触发设备同步，先定位插件侧调用点。\n\n[上游 vLLM #60779](https://github.com/vllm-project/vllm/pull/60779) · [vLLM-Ascend `fd1141f1`](https://github.com/vllm-project/vllm-ascend/commit/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb) · [配套 vLLM `99330f37`](https://github.com/vllm-project/vllm/commit/99330f377dc502ffdfeec5a9912aa884f61cf871)",
@@ -346,6 +441,11 @@
       "status": "待前置",
       "updated_at": "2026-12-26T18:44:42+08:00"
     },
+    "vllm-project/vllm#67300": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
     "vllm-project/vllm#67584": {
       "markdown": "<!-- batch-20261222-assessment -->\n**结论：不适配。** 原因：上游按 DP 组最大行数选择的是 ROCm AITER MegaMoE small/large/staged 路径。Ascend 的 DeepGEMM/CANN 专家执行器独立。无需在 vLLM-Ascend 单独提交改动。\n\n**依据与验证：** CPU 路由阈值探针通过，范围是共享 AMD 分派逻辑；未将其作为 NPU 算子或性能验证。\n\n**复查条件：** 若 Ascend 引入跨 rank 的分段路由阈值，须在自己的通信与专家内核上对拍。\n\n[上游变更](https://github.com/vllm-project/vllm/pull/67584) · [vllm/models/deepseek_v4/amd/mega_moe.py](https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/models/deepseek_v4/amd/mega_moe.py) · [vllm_ascend/ops/fused_moe/deepgemm_mega_moe.py](https://github.com/vllm-project/vllm-ascend/blob/2474d96fa6ce0d86dcddfda85d7a12f3b2999de2/vllm_ascend/ops/fused_moe/deepgemm_mega_moe.py)\n<!-- /batch-20261222-assessment -->",
       "status": "不适配",
@@ -355,6 +455,11 @@
       "markdown": "**实际适配方案**\n\n**已在 A3 复现并修复 FP16 主模型配 BF16 DFlash 草稿的 GDN 解码错误。**\n\n[上游精度决策](https://github.com/vllm-project/vllm/blob/c5e0ae883657bf60ef160c7bbd2f49a244a0fb51/vllm/v1/worker/gpu/spec_decode/dflash/config.py#L61)允许 BF16 草稿配 FP16 目标模型。[AscendDFlashSpeculator](https://github.com/vllm-project/vllm-ascend/blob/72a3fb8bd96d59768ef6d24b00a2b0deeb5d088c/vllm_ascend/worker/v2/spec_decode/dflash/speculator.py#L111)复用上游加载与隐藏态转换。A3 实测在[目标模型 GDN 路径](https://github.com/vllm-project/vllm-ascend/blob/72a3fb8bd96d59768ef6d24b00a2b0deeb5d088c/vllm_ascend/attention/gdn.py#L1138)触发 `aclnnRecurrentGatedDeltaRuleV2` 错误 161002，query 收到 FP16，当前算子要求 BF16。\n\n在 [Ascend #26894](https://github.com/vllm-project/vllm-ascend/pull/26894) 保留原有草稿精度决策，让 FP16 推测、普通及混合批次解码复用现有递归内核，保持状态槽位和接受前缀。BF16 路径不变。\n\n**关联的 Ascend 适配 PR**\n\n[Ascend #26894](https://github.com/vllm-project/vllm-ascend/pull/26894) · [最新提交](https://github.com/vllm-project/vllm-ascend/pull/26894/commits/6fda9fe2479b1bc5662d660c1f9176fbd2f8cd14) 仅追加发布说明，DCO 已通过。\n\n**阻塞及依赖**\n\n等待维护者添加 `ready-precise`、核对选测及 CODEOWNERS 审批。以上实测限定 A3 单卡，未覆盖多卡、其他芯片或 RecoverSSM。",
       "status": "待合入",
       "updated_at": "2026-12-24T16:15:25+08:00"
+    },
+    "vllm-project/vllm#68903": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
     },
     "vllm-project/vllm#69678": {
       "markdown": "<!-- batch-20261222-assessment -->\n**结论：已覆盖。** 原因：配套 FireRedASR2 processor 按批内最长有效音频 padding，模型输入已接入变长维度。此次变更由共享模型和 processor 交付。无需在 vLLM-Ascend 单独提交改动。\n\n**依据与验证：** CPU 探针覆盖不同长度批次、padding 长度和特征一致性；未进行真实语音权重的 NPU WER 或吞吐测量。\n\n**复查条件：** 部署 FireRedASR2 时按长短音频混批复核 WER 和计算量。\n\n[上游变更](https://github.com/vllm-project/vllm/pull/69678) · [vllm/model_executor/models/fireredasr2.py](https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/model_executor/models/fireredasr2.py) · [vllm/transformers_utils/processors/fireredasr2.py](https://github.com/vllm-project/vllm/blob/f990bbe307ffeeecf9cdcde976cbbed038ed6cf1/vllm/transformers_utils/processors/fireredasr2.py)\n<!-- /batch-20261222-assessment -->",
@@ -396,6 +501,11 @@
       "status": "不适配",
       "updated_at": "2026-12-24T16:15:25+08:00"
     },
+    "vllm-project/vllm#71660": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
+    },
     "vllm-project/vllm#72602": {
       "markdown": "**实际适配方案**\n\n**数组预算和 Ascend 的重排兼容已在固定基线覆盖，继续关联 #25883。**\n\n当前配套包含 [vLLM #72602](https://github.com/vllm-project/vllm/pull/72602) 及 [#73722 补充修复](https://github.com/vllm-project/vllm/pull/73722)。[NPU 批次处理](https://github.com/vllm-project/vllm-ascend/blob/72a3fb8bd96d59768ef6d24b00a2b0deeb5d088c/vllm_ascend/worker/v2/model_runner.py#L1032)在 FlashMLA 重排后同步草稿与非草稿计数，[重分配调用](https://github.com/vllm-project/vllm-ascend/blob/72a3fb8bd96d59768ef6d24b00a2b0deeb5d088c/vllm_ascend/worker/v2/model_runner.py#L1191)对当前 main 只传槽位数组。\n\n基于 Ascend [72a3fb8b 的配套版本文件](https://github.com/vllm-project/vllm-ascend/blob/72a3fb8bd96d59768ef6d24b00a2b0deeb5d088c/.github/vllm-main-verified.commit) 和 vLLM `c5e0ae88`。固定源码 CPU 回放把槽位 `[7,5,2]` 排为 `[5,2,7]`，0、2、4 三档预算和三种回填上限断言通过。配套自适应验算套件 22 项通过、9 项跳过。\n\n**关联的 Ascend 适配 PR**\n\n关联 [Ascend RFC #25883](https://github.com/vllm-project/vllm-ascend/issues/25883)，无需另起同内容 PR。\n\n**阻塞及依赖**\n\n上游无卡测试 9 项因需要加速器或 CUDA 跳过。实际 NPU 多卡同步、图调度和接受率仍待专项验证。未声明性能收益。",
       "status": "已覆盖",
@@ -405,6 +515,11 @@
       "markdown": "**结论：当前不适用，无独立改动。**\n\n上游 [vLLM #72925](https://github.com/vllm-project/vllm/pull/72925) 只允许 DP=1 时 `enable_prefill_hold` 与 `prefill_schedule_interval>1` 组合；其 PR base 为 `k31-amd-tracking` 分支，不在配套 vLLM main [15ed2a49](https://github.com/vllm-project/vllm/commit/15ed2a49b51113cbb94e5f10b1c2ad35ef31a034) 中（compare `diverged ahead 4409 behind 250`）。当前 [vLLM-Ascend 579dfbb8](https://github.com/vllm-project/vllm-ascend/commit/579dfbb8d9c6dff85edd16686a4761b4b80808d7) 配套 main 的 `SchedulerConfig` 仍拒绝该组合，`VllmConfig._verify_prefill_hold` 还要求 DP>1 且 MoE；`PrefillHold` 依赖 DP state sync，注释明确无 DP engine core 时永不 hold。Ascend DyntraLB 只消费 `self.prefill_hold`，DP=1 无可 hold 的目标路径。无需修改代码或 NPU 验证。\n\n- [x] 静态核对 PR base/compare、配套 main validator、`PrefillHold` 与 Ascend 自定义 scheduler 消费点。\n- 复查条件：若 vLLM main 合入 DP=1 hold 或 Ascend 独立实现，再验证 DP1 两开关组合、DP2 拒绝及延迟/吞吐/公平性。\n\n[上游 vLLM #72925](https://github.com/vllm-project/vllm/pull/72925) · [vLLM-Ascend 579dfbb8](https://github.com/vllm-project/vllm-ascend/commit/579dfbb8d9c6dff85edd16686a4761b4b80808d7)",
       "status": "不适配",
       "updated_at": "2026-12-30T17:32:32+08:00"
+    },
+    "vllm-project/vllm#73096": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
     },
     "vllm-project/vllm#73112": {
       "markdown": "**实际适配方案**\n\n**配套 vLLM 已覆盖 /pooling 浮点序列化，无需 Ascend 专项修改。**\n\n[响应组装](https://github.com/vllm-project/vllm/blob/c5e0ae883657bf60ef160c7bbd2f49a244a0fb51/vllm/entrypoints/pooling/pooling/serving.py#L134)先生成响应元数据字典，再写入数组，避免 Pydantic 提前生成 Python 列表。[浮点编码器](https://github.com/vllm-project/vllm/blob/c5e0ae883657bf60ef160c7bbd2f49a244a0fb51/vllm/entrypoints/pooling/utils.py#L74)按需整理连续内存，无法转 NumPy 时保留列表回退。Ascend 未覆盖这两个入口。\n\n基于 Ascend [72a3fb8b 的配套版本文件](https://github.com/vllm-project/vllm-ascend/blob/72a3fb8bd96d59768ef6d24b00a2b0deeb5d088c/.github/vllm-main-verified.commit) 和 vLLM `c5e0ae88`。CPU 调用配套响应及渲染函数，32×1024 共 32,768 个 float32 值逐位回读一致。相同字段的列表参考为 644,751 字节，数组响应为 358,845 字节。非连续输入、BF16 回退、空批和 Base64 断言通过。A3 单卡复用 Qwen3-1.7B 转 embed 生成 1、8 条 2048 维向量，响应浮点逐位一致，Base64 字节一致。8 条输入的数组 JSON 为 213,568 字节，列表参考为 356,250 字节。\n\n**关联的 Ascend 适配 PR**\n\n无需新建 Ascend PR，保留共享前端实现。\n\n**阻塞及依赖**\n\n代码复用无阻塞。未对 NPU HTTP 服务作端到端计时，不引用上游 GPU 性能增益。",
@@ -460,6 +575,11 @@
       "markdown": "**结论：当前不适用，无独立改动。**\n\n上游 [vLLM #77720](https://github.com/vllm-project/vllm/pull/77720) 只从 Mooncake/NIXL 两个连接器去掉 `and not self._has_mamba`，让已算出的 KV 可在前向完成事件上提前发送。提交 `6b05b3e` 已在配套 vLLM [15ed2a49](https://github.com/vllm-project/vllm/commit/15ed2a49b51113cbb94e5f10b1c2ad35ef31a034) 中，但两处 `ForwardAnchoredSends` 的 `enabled` 仍要求 `current_platform.is_cuda_alike()`。Ascend `NPUPlatform` 是 `PlatformEnum.OOT`，`is_cuda_alike()` 为 False；且插件注册自有的 `MooncakeConnectorV1/V2`、`MooncakePushConnector`，不引用 `ForwardAnchoredSends`。因此本 PR 的目标路径在 Ascend 不触发；为 Ascend 自有连接器接入 FAR 属于另一项独立开发，不是删条件可覆盖。\n\n- [x] 核对上游提交是配套 pin 的祖先、平台门控、插件连接器注册与目标符号（`ForwardAnchoredSends`/`reqs_to_arm` 零命中）。\n- [x] 无 NPU/模型 A/B（路径未启用，无候选）。\n- 复查条件：Ascend 自有连接器接入 FAR，或平台门控覆盖 NPU。\n\n[上游 vLLM #77720](https://github.com/vllm-project/vllm/pull/77720) · [vLLM-Ascend 579dfbb8](https://github.com/vllm-project/vllm-ascend/commit/579dfbb8d9c6dff85edd16686a4761b4b80808d7)",
       "status": "不适配",
       "updated_at": "2026-12-30T17:32:32+08:00"
+    },
+    "vllm-project/vllm#78024": {
+      "markdown": "",
+      "status": "评估中",
+      "updated_at": "2026-12-30T18:48:16+08:00"
     }
   },
   "revoked_keys": [],
