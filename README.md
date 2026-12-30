@@ -5,14 +5,12 @@
 | 我要做什么 | 入口 |
 | --- | --- |
 | 批量提交雷达候选 | [Git 批量接口](docs/data-interface.md#3-git-批量投递) · [批量工作流](.github/workflows/receive-batch.yml) |
-| 提交一条雷达候选 | [请求格式和调用步骤](docs/data-interface.md) · [接收工作流](https://github.com/ascend-feature-tracking/adaptation-tracker/actions/workflows/receive-pr.yml) |
 | 手工补录、管理进度或处理阻塞 | [新建适配 Issue](https://github.com/ascend-feature-tracking/adaptation-tracker/issues/new?template=adaptation.yml) · [协作规范](docs/workflow.md) |
-| 核实正式权限，不创建任务 | 在接收工作流选择 main，粘贴[请求示例](examples/tracking-request.json)，同时勾选 `simulate` 和 `verify_access` |
 | 排查标识重复或项目失联 | [执行巡检](https://github.com/ascend-feature-tracking/adaptation-tracker/actions/workflows/check-consistency.yml) |
 | 确认或撤销闭环 | [闭环操作](docs/workflow.md#闭环操作) · [闭环工作流](https://github.com/ascend-feature-tracking/adaptation-tracker/actions/workflows/export-closed.yml) · [当前快照](data/closed-results.json) |
 | 预检、同步或撤回技术记录 | [同步规则](docs/workflow.md#同步实际适配记录) · [记录工作流](.github/workflows/export-records.yml) · [记录快照](data/adaptation-records.json) |
 
-**示例仅用于演练。** 省略两个开关即为正式请求。演练回执有 `simulation-` 前缀，个人仓库必须忽略。
+**示例仅用于演练。** 正式请求通过 inbox 批量投递并调用 `receive-batch.yml`。演练回执有 `simulation-` 前缀，个人仓库必须忽略。
 
 ## 协作边界
 
@@ -25,7 +23,6 @@
 | 工作流 | 触发条件（北京时间） | 权限与副作用 |
 | --- | --- | --- |
 | `receive-batch.yml` | 手动或 API | 从指定 inbox 提交读取请求，每批一次初始化，逐条立项并上传统一回执 |
-| `receive-pr.yml` | 手动或 API | 正式模式申请 Issues、组织 Projects 读写。创建或复用任务，上传回执 |
 | `check-consistency.yml` | 每天 22:37 或手动 | 只读，发现异常时失败并指出组织内 Issue 编号 |
 | `export-closed.yml` | 每周一 23:17 或手动 | 定时或手动运行时扫描新闭环评论并更新快照，再读取 Issue 同步项目闭环字段 |
 | `export-records.yml` | 每周一 23:27 或授权成员手动 | 默认预检。定时或 `sync` 新增有效记录、更新已有记录和 Status；撤回由授权成员手动执行 |

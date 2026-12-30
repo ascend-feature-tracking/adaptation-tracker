@@ -1,4 +1,4 @@
-"""仅检查接收工作流的真实授权。令牌由 Action 显式申请两项 write 权限。"""
+"""只读检查组织仓库、Issues 和目标 Project 的真实写入授权。"""
 from .common import Problem
 from .manage_project import GitHub, api
 

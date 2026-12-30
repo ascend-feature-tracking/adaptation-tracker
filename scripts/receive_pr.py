@@ -1,9 +1,7 @@
-"""串行消费 workflow_dispatch，任何重试均从远端事实恢复。"""
-import os
-from pathlib import Path
+"""单条接收逻辑，供批量接收和离线演练复用；任何重试均从远端事实恢复。"""
 
 from .common import (CLOSED_OPTION, CONFIG, OPEN_OPTION, Problem, check_request, now,
-                     save, strict_json, valid_id, valid_key, validate)
+                     strict_json, valid_id, valid_key, validate)
 from .create_issue import issue_payload, tracking_key
 from .manage_project import GitHub
 
@@ -69,10 +67,3 @@ def process(raw, factory=GitHub):
     except Exception:
         receipt["error"] = "处理异常，请检查配置和 GitHub 服务后重试"
     return validate("tracking-receipt", receipt)
-
-
-if __name__ == "__main__":
-    result = process(os.environ.get("PAYLOAD", ""))
-    save(Path("tracking-receipt.json"), result)
-    print(result["result"])
-    raise SystemExit(int(result["result"] == "failed"))
