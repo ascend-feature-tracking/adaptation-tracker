@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-30T17:32:32+08:00",
+  "generated_at": "2026-12-30T18:34:23+08:00",
   "items": {
     "sgl-project/sglang#31604": {
       "markdown": "**结论**　不适配 SGLang 的 `SGLANG_USE_MLA_ABSORB_BF16` 开关。当前 Ascend MLA 无需通过这个开关阻止再次量化。\n\n**不适配原因**　上游针对 gfx95 上 Quark 将 BF16 的 `kv_b_proj` 再量化为 MXFP4 的路径，原本已打包的 MXFP4 权重不受该开关影响。[Ascend MLA 入口](https://github.com/vllm-project/vllm-ascend/blob/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb/vllm_ascend/ops/mla.py#L172-L265) 将投影交给设备实现。[当前 MLA V1 权重处理](https://github.com/vllm-project/vllm-ascend/blob/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb/vllm_ascend/attention/mla_v1.py#L1424-L1444) 明确要求该投影使用未量化线性方法，再转换布局并拆分权重，未执行上述 Quark 再量化。\n\n**核验依据与范围**\n\n- [x] 已静态核对原始权重类型、再量化条件和目标模块入口。未做 ROCm 与 NPU 精度对照。\n\n**复查条件**　若后续 NPU 实现在加载时对 MLA 吸收权重再次量化，按原始 checkpoint 类型分别核对 BF16 保留、已量化权重处理和推理误差。\n\n[上游 SGLang #31604](https://github.com/sgl-project/sglang/pull/31604) · [vLLM-Ascend `fd1141f1`](https://github.com/vllm-project/vllm-ascend/commit/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb) · [配套 vLLM `99330f37`](https://github.com/vllm-project/vllm/commit/99330f377dc502ffdfeec5a9912aa884f61cf871)",
@@ -188,8 +188,8 @@
     },
     "sgl-project/sglang#55472": {
       "markdown": "**实际适配方案**\n\n[NPU 平台](https://github.com/vllm-project/vllm-ascend/blob/72a3fb8bd96d59768ef6d24b00a2b0deeb5d088c/vllm_ascend/platform.py#L241) 沿用 vLLM 的[准入与并发实现](https://github.com/vllm-project/vllm/blob/c5e0ae883657bf60ef160c7bbd2f49a244a0fb51/vllm/v1/executor/multiproc_executor.py#L344)。普通多秩 spawn 在未启用 NUMA 绑定时可并行启动 worker。[CoreEngineProcManager](https://github.com/vllm-project/vllm/blob/c5e0ae883657bf60ef160c7bbd2f49a244a0fb51/vllm/v1/engine/utils.py#L320) 逐秩修改共享设备映射，直接并行启动 DP 核心会引入配置竞争。\n\nCPU 隔离测试用四个真实 spawn 子进程，各携带 140 KiB 参数，退出码均为 0。另在启动函数中注入 rank 2 故障，成功句柄仍按 0、1、3 保留。fork、单秩、CPU 与 NUMA 绑定保护分支通过。\n\n**关联的 Ascend 适配 PR**\n\n无独立 Ascend PR。相关 [vLLM #39414](https://github.com/vllm-project/vllm/pull/39414) 已关闭未合入，[vLLM #67851](https://github.com/vllm-project/vllm/issues/67851) 记录 NUMA 启动竞争。\n\n**阻塞及依赖**\n\n未执行多卡端到端和启动时延对照。若继续优化 DP 启动，需先隔离各秩配置，再核对物理卡映射、NUMA 绑定和失败回收。",
-      "status": "不在本项目修改",
-      "updated_at": "2026-12-26T18:44:42+08:00"
+      "status": "待进一步分析",
+      "updated_at": "2026-12-30T18:34:23+08:00"
     },
     "sgl-project/sglang#55589": {
       "markdown": "**结论**　不适配 NVIDIA PCIe 双卡的 TP2 对等拷贝补丁。当前保留 Ascend 现有的并行通信机制。\n\n**不适配原因**　上游针对没有 NVLink 的 NVIDIA 双卡，把读取对端矩阵乘局部结果改成由拷贝引擎分块推送，依赖 CUDA IPC、对等地址映射和事件同步。[Ascend 并行组](https://github.com/vllm-project/vllm-ascend/blob/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb/vllm_ascend/distributed/parallel_state.py) 使用 HCCL 及 NPU 通信能力，未接入这套 `TpPeerPartials` 缓冲区与同步协议。直接搬用 CUDA 的分块参数无法建立对应的数据传输路径。\n\n**核验依据与范围**\n\n- [x] 已核对硬件拓扑要求、事件同步及显存不足时的回退条件。未测 NPU 通信性能。\n\n**复查条件**　若目标扩散运行时支持 TP2 的局部结果交换，先验证 HCCS/HCCL 拓扑和异步拷贝能力，再对照归约结果、通信重叠及显存不足时的回退。\n\n[上游 SGLang #55589](https://github.com/sgl-project/sglang/pull/55589) · [vLLM-Ascend `fd1141f1`](https://github.com/vllm-project/vllm-ascend/commit/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb) · [配套 vLLM `99330f37`](https://github.com/vllm-project/vllm/commit/99330f377dc502ffdfeec5a9912aa884f61cf871)",
@@ -203,8 +203,8 @@
     },
     "sgl-project/sglang#55646": {
       "markdown": "**实际适配方案**\n\n[Ascend 的 Qwen4 兼容入口](https://github.com/vllm-project/vllm-ascend/blob/72a3fb8bd96d59768ef6d24b00a2b0deeb5d088c/vllm_ascend/patch/platform/patch_qwen4_renderer.py#L229) 复用共享 [AsyncMultiModalItemTracker.resolve_items](https://github.com/vllm-project/vllm/blob/c5e0ae883657bf60ef160c7bbd2f49a244a0fb51/vllm/renderers/chat_utils/item_tracker.py#L575)。它把各模态合并为一次 `gather`，等待所有子项退出后再报错。SGLang 的一次跨线程唤醒和失败提前返回涉及共享前端语义，暂不在插件内替换。\n\nCPU 隔离测试中，三图一音频的标记输入并发完成，内容和 UUID 顺序正确。四个挂起的线程任务触发 4 次完成回调。失败后慢任务正常退出，取消请求时两项等待协程都执行了清理。\n\n**关联的 Ascend 适配 PR**\n\n无独立 Ascend PR。共享前端已有 [vLLM #54537](https://github.com/vllm-project/vllm/pull/54537)、[vLLM #70166](https://github.com/vllm-project/vllm/pull/70166)。\n\n**阻塞及依赖**\n\n未执行真实多模态端到端和性能测试。若共享前端合并回调，需复测缓存争用、下载预算、取消与多图 TTFT。",
-      "status": "不在本项目修改",
-      "updated_at": "2026-12-26T18:44:42+08:00"
+      "status": "待进一步分析",
+      "updated_at": "2026-12-30T18:34:23+08:00"
     },
     "sgl-project/sglang#55671": {
       "markdown": "<!-- batch-20261222-assessment -->\n**结论：暂缓追踪。** 暂缓原因：通用视觉后端用实际段长调用 NPU FIA；DeepSeek V4 视觉塔另有 SDPA 路径，其等长片段分批优化已有社区 PR #26743。\n\n**已验证与缺口：** CPU 复测覆盖上游分段计划。尚无 #26743 在目标视觉塔上的实机精度和延迟结果。\n\n**继续追踪条件：** 跟进 #26743，固定视觉权重、按相等和混合片段长度对照输出、显存和端到端延迟。\n\n[上游变更](https://github.com/sgl-project/sglang/pull/55671) · [vllm_ascend/ops/mm_encoder_attention.py](https://github.com/vllm-project/vllm-ascend/blob/2474d96fa6ce0d86dcddfda85d7a12f3b2999de2/vllm_ascend/ops/mm_encoder_attention.py) · [vllm_ascend/models/deepseek_v4/vision.py](https://github.com/vllm-project/vllm-ascend/blob/2474d96fa6ce0d86dcddfda85d7a12f3b2999de2/vllm_ascend/models/deepseek_v4/vision.py) · [关联社区 PR](https://github.com/vllm-project/vllm-ascend/pull/26743)\n<!-- /batch-20261222-assessment -->",
@@ -218,8 +218,8 @@
     },
     "sgl-project/sglang#55888": {
       "markdown": "**结论：当前不适用，无 Ascend 独立改动（共享 vLLM 前端机会）。**\n\n上游 [SGLang #55888](https://github.com/sgl-project/sglang/pull/55888) 混合三项改动：launcher 启动期本地 checkpoint 后台 page-cache 预读（显式 opt-in）、Qwen4 `expert_params_mapping` 线性扫描优化、NVIDIA Marlin FP4 scale 分块。目标基线 [vLLM-Ascend 579dfbb8](https://github.com/vllm-project/vllm-ascend/commit/579dfbb8d9c6dff85edd16686a4761b4b80808d7) + 配套 vLLM [15ed2a49](https://github.com/vllm-project/vllm/commit/15ed2a49b51113cbb94e5f10b1c2ad35ef31a034) 无 SGLang launcher/该环境变量；vLLM 只有 loader 内的显式 `--safetensors-load-strategy prefetch` 与网络文件系统自动预取，不是启动早期后台预读。目标 Qwen4-Exp 沿用 vLLM `AutoWeightsLoader`/`WeightsMapper`，无 `expert_params_mapping` 扫描点；Ascend 无 Marlin FP4 路径。提前预读若要做应归 vLLM 前端/loader，非 Ascend 硬件插件独立缺口；本次不新增代码/env/启动钩子，未做 NPU/模型 A/B。\n\n- [x] 静态核对上游 6 个文件、vLLM prefetch/loader 与目标 Qwen4/Marlin 路径。\n- 复查条件：若 vLLM 前端新增同类启动期后台预读或目标改变 Qwen4 loader，再评估 Ascend 冷启动 A/B 与权重回归。\n\n[上游 SGLang #55888](https://github.com/sgl-project/sglang/pull/55888) · [vLLM-Ascend 579dfbb8](https://github.com/vllm-project/vllm-ascend/commit/579dfbb8d9c6dff85edd16686a4761b4b80808d7)",
-      "status": "不在本项目修改",
-      "updated_at": "2026-12-30T17:32:32+08:00"
+      "status": "待进一步分析",
+      "updated_at": "2026-12-30T18:34:23+08:00"
     },
     "sgl-project/sglang#56011": {
       "markdown": "**结论**　不适配 Kimi K3 的 SM100 TRT-LLM MoE 自动调优补丁。当前不增加该后端专用的预填充预热。\n\n**不适配原因**　上游在预填充与解码分离部署时，按预填充 token 上限构造输入，让 FlashInfer 的 TRT-LLM 后端为大批次选择算法。[Ascend MoE 分派](https://github.com/vllm-project/vllm-ascend/blob/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb/vllm_ascend/ops/fused_moe/moe_mlp.py#L49-L140) 按自身量化方法和 NPU 激活实现执行，没有调用 `trtllm_sm100`，也不读取它的算法选择缓存。直接照搬预热输入不会改变 NPU 的算法选择。\n\n**核验依据与范围**\n\n- [x] 已核对设备选择条件、预热参数和实际调用入口。未执行 CUDA 或 NPU 自动调优。\n\n**复查条件**　若 NPU 在接近预填充上限时出现延迟异常，先记录真实路由形状及 SiTU、TopK 参数，确认存在未覆盖的形状后再对实际算子做预热对照。\n\n[上游 SGLang #56011](https://github.com/sgl-project/sglang/pull/56011) · [vLLM-Ascend `fd1141f1`](https://github.com/vllm-project/vllm-ascend/commit/fd1141f18334bfe72e2faa8f1f3b4376ae829dfb) · [配套 vLLM `99330f37`](https://github.com/vllm-project/vllm/commit/99330f377dc502ffdfeec5a9912aa884f61cf871)",
