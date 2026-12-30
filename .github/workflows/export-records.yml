@@ -1,15 +1,15 @@
-name: 发布实际适配记录
+name: 同步实际适配记录
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: 预检、发布、撤回或刷新已发布记录
+        description: 预检、同步或撤回实际适配记录
         type: choice
-        options: [preview, publish, withdraw, refresh]
+        options: [preview, sync, withdraw]
         default: preview
         required: true
       keys:
-        description: 上游仓库全名#编号，多个用英文逗号分隔。all 批量预检、发布或刷新，不恢复已撤回项
+        description: 上游仓库全名#编号，多个用英文逗号分隔。all 批量预检或同步，不恢复已撤回项
         type: string
         default: all
         required: true
@@ -21,7 +21,7 @@ concurrency:
   group: tracker-operations
   queue: max
 jobs:
-  publish:
+  sync:
     if: >-
       github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
       (github.event_name == 'schedule' ||

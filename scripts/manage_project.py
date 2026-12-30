@@ -41,7 +41,7 @@ def api(path, token=None, body=None):
 
 
 def list_issues(repo, token):
-    """The records publisher needs only Issues read access, no Project token."""
+    """The records sync needs only Issues read access, no Project token."""
     page = 1
     while True:
         path = f"repos/{repo}/issues?state=all&sort=created&direction=asc&per_page=100&page={page}"

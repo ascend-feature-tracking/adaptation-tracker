@@ -111,13 +111,13 @@ encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
 
 ## 6. 消费实际适配记录
 
-同一次同步用 Contents 只读权限调用 `GET /contents/data/adaptation-records.json?ref=main`，请求头与闭环文件相同。组织侧[授权发布](workflow.md#发布实际适配记录)后即可拉取，不依赖立项回执和闭环标记。
+同一次同步用 Contents 只读权限调用 `GET /contents/data/adaptation-records.json?ref=main`，请求头与闭环文件相同。组织侧[同步实际适配记录](workflow.md#同步实际适配记录)后即可拉取，不依赖立项回执和闭环标记。
 
-- 必填字段为 `schema_version: 1`、`generated_at`、`items`、`revoked_keys`。以规范的 `仓库#编号` 匹配所有归档。每条记录包含非空的 `markdown`（最多 16000 字符）、`status`（1–100 字符单行，取发布时 Project #1 的 `Status`）和 `updated_at`（正文或追踪状态最近一次变化时间）。时间必须带时区，记录时间不得晚于快照时间。
+- 必填字段为 `schema_version: 1`、`generated_at`、`items`、`revoked_keys`。以规范的 `仓库#编号` 匹配所有归档。每条记录包含非空的 `markdown`（最多 16000 字符）、`status`（1–100 字符单行，取同步时 Project #1 的 `Status`）和 `updated_at`（正文或追踪状态最近一次变化时间）。时间必须带时区，记录时间不得晚于快照时间。
 - Project 原「暂缓追踪」拆为「待前置」「不在本项目修改」「待进一步分析」，含义见[看板和职责](workflow.md#看板和职责)。`status` 继续使用开放的单行字符串，无需升级 Schema 版本；消费方须兼容三个新值及旧快照中的「暂缓追踪」，不能将这些状态推断为闭环。个人雷达直接将组织 `status` 作为追踪状态（含三个新值及「评估中」等组织状态），不再归入「评估中」；日报自身的「暂缓追踪」规则保持独立。
 - 按第 5 节的版本、时间、显式撤销和原子替换规则独立合并。缺项、空快照、404 和读取失败保留旧记录。拒绝同一时刻内容冲突、闭环文件混用、已撤回记录过期重放。记录撤回只移除展示内容，撤销闭环也不移除记录。
 - 组织侧只检查提取结果非空、长度和基本文本格式，不再检查链接或敏感信息，`markdown` 按原文发布。内容可能包含任意 Markdown、HTML、图片、外部链接或人员、排期等文字；个人侧必须按不可信内容安全渲染，禁止直接插入原文 HTML，展示范围由个人侧自行决定。
-- 个人侧同步实际适配记录时，以条目中的 `status` 覆盖看板的追踪状态；记录撤回、缺少 `status` 或快照未包含该任务时回退到日报原状态。组织侧只在每周一北京时间 23:27 定时或手动 `refresh`/`publish` 时读取 Project Status，不是实时同步。
+- 个人侧同步实际适配记录时，以条目中的 `status` 覆盖看板的追踪状态；记录撤回、缺少 `status` 或快照未包含该任务时回退到日报原状态。组织侧只在每周一北京时间 23:27 定时或手动 `sync` 时读取 Project Status，不是实时同步。
 - 独立缓存记录并按键合并到看板，不回写到外发的 `analysis.adaptation_record`。记录中的 `status` 只在展示端覆盖追踪状态，不修改日报状态历史、评分、闭环或验收结果。
 
 ## 7. 个人侧验收清单
@@ -126,7 +126,7 @@ encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
 - [ ] 演练与正式回执隔离，两个并发请求按各自运行 ID 匹配。
 - [ ] 缺回执、失败回执、错误标识和超时不会误报成功。
 - [ ] 授权闭环、显式撤销、重新闭环与过期快照回放均通过测试。
-- [ ] 技术记录在闭环前后可独立新增、更新、撤回和重新发布。原有计划与复核历史保持不变。
+- [ ] 技术记录在闭环前后可独立新增、更新、撤回和重新纳入。原有计划与复核历史保持不变。
 - [ ] 在公开 Pages 的网络请求和静态文件中检查无凭证、无组织内部详情。
 
 GitHub API 参考包括[触发工作流](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)、[列出和下载 Artifact](https://docs.github.com/en/rest/actions/artifacts)、[读取仓库文件](https://docs.github.com/en/rest/repos/contents#get-repository-content)和[并发队列](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)。

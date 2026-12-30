@@ -10,14 +10,14 @@
 | 核实正式权限，不创建任务 | 在接收工作流选择 main，粘贴[请求示例](examples/tracking-request.json)，同时勾选 `simulate` 和 `verify_access` |
 | 排查标识重复或项目失联 | [执行巡检](https://github.com/ascend-feature-tracking/adaptation-tracker/actions/workflows/check-consistency.yml) |
 | 确认或撤销闭环 | [闭环操作](docs/workflow.md#闭环操作) · [闭环工作流](https://github.com/ascend-feature-tracking/adaptation-tracker/actions/workflows/export-closed.yml) · [当前快照](data/closed-results.json) |
-| 预检、发布或撤回技术记录 | [发布规则](docs/workflow.md#发布实际适配记录) · [记录工作流](.github/workflows/export-records.yml) · [记录快照](data/adaptation-records.json) |
+| 预检、同步或撤回技术记录 | [同步规则](docs/workflow.md#同步实际适配记录) · [记录工作流](.github/workflows/export-records.yml) · [记录快照](data/adaptation-records.json) |
 
 **示例仅用于演练。** 省略两个开关即为正式请求。演练回执有 `simulation-` 前缀，个人仓库必须忽略。
 
 ## 协作边界
 
 - [个人雷达](https://github.com/yinxiaoyun-tech/get-feature2) 采集上游、评分并选择候选。组织侧只接收一次性快照，重试保留人工编辑。
-- 开发优先级、人员、排期、内部阻塞和讨论默认仅留在组织内；Project #1 可临时设为公开，但公开期间这些项目字段和条目也可能对组织外可见，应确认内容可公开并尽快恢复私有。经授权发布的技术记录可在个人雷达公开展示。
+- 开发优先级、人员、排期、内部阻塞和讨论默认仅留在组织内；Project #1 可临时设为公开，但公开期间这些项目字段和条目也可能对组织外可见，应确认内容可公开并尽快恢复私有。同步的实际适配记录可在个人雷达公开展示。
 - 对接只使用请求、回执、闭环快照与技术记录快照。个人仓库主动读取结果，组织侧无需个人仓库写权限。白名单成员在对应 Issue 单独评论 `/闭环` 或 `/撤销闭环`，以 main 快照为准。快照 `items` 中的 `status` 为「已闭环」或默认值「适配中」；个人雷达按「已闭环」「适配中」「未闭环」三种闭环状态展示，`revoked_keys` 及未列出的 PR 为「未闭环」。看板的「闭环状态」仅显示结果。原 Status 独立记录开发进度。
 
 ## 自动化与权限
@@ -28,7 +28,7 @@
 | `receive-pr.yml` | 手动或 API | 正式模式申请 Issues、组织 Projects 读写。创建或复用任务，上传回执 |
 | `check-consistency.yml` | 每天 22:37 或手动 | 只读，发现异常时失败并指出组织内 Issue 编号 |
 | `export-closed.yml` | 每周一 23:17 或手动 | 定时或手动运行时扫描新闭环评论并更新快照，再读取 Issue 同步项目闭环字段 |
-| `export-records.yml` | 每周一 23:27 或授权成员手动 | 默认预检。定时或 `refresh` 刷新已发布记录和 Status；首次发布、撤回由授权成员手动执行 |
+| `export-records.yml` | 每周一 23:27 或授权成员手动 | 默认预检。定时或 `sync` 新增有效记录、更新已有记录和 Status；撤回由授权成员手动执行 |
 | `test.yml` | push（排除 inbox）、PR 或手动 | 离线测试，不需要 App 私钥 |
 
 业务工作流只在 main 执行，共用同一个并发队列。定时任务可能延迟，以 Actions 实际运行结果为准。

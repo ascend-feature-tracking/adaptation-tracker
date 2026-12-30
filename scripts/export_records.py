@@ -1,4 +1,4 @@
-"""Publish reviewed technical notes independently of Project and closure decisions."""
+"""Sync technical notes independently of Project and closure decisions."""
 import os
 import re
 from pathlib import Path
@@ -68,7 +68,7 @@ def authorize(event, env):
             or env.get("GITHUB_REF") != "refs/heads/main" or env.get("GITHUB_RUN_ATTEMPT") != "1"):
         raise Problem("仅允许在 main 首次运行适配记录工作流")
     if env.get("GITHUB_EVENT_NAME") == "schedule":
-        return "refresh", None
+        return "sync", None
     sender = event.get("sender") or {}
     actor = sender.get("id")
     if (env.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
@@ -76,7 +76,7 @@ def authorize(event, env):
             or sender.get("type") != "User" or str(actor) != env.get("GITHUB_ACTOR_ID")):
         raise Problem("仅允许授权成员在 main 首次运行适配记录工作流")
     action, keys = event["inputs"]["action"], event["inputs"]["keys"].strip()
-    if action not in ("preview", "publish", "withdraw", "refresh"):
+    if action not in ("preview", "sync", "withdraw"):
         raise Problem("无效操作")
     if keys == "all" and action != "withdraw":
         return action, None
@@ -87,6 +87,8 @@ def authorize(event, env):
 
 
 def export(previous, issues, action, targets, instant, status_of=None):
+    if action not in ("preview", "sync", "withdraw"):
+        raise Problem("无效操作")
     checked(previous)
     items = previous["items"].copy()
     revoked = set(previous["revoked_keys"])
@@ -103,10 +105,8 @@ def export(previous, issues, action, targets, instant, status_of=None):
             key = tracking_key(body)
             if not key or (targets is not None and key not in targets):
                 continue
-            if action == "refresh" and key not in items:
-                continue
             if key in seen:
-                raise Problem("存在重复追踪标识，停止发布")
+                raise Problem("存在重复追踪标识，停止同步")
             seen.add(key)
             if targets is None and key in revoked:
                 continue  # Only a deliberate, targeted publication can restore a withdrawal.
@@ -117,15 +117,15 @@ def export(previous, issues, action, targets, instant, status_of=None):
             reason = publication_problem(text)
             if reason:
                 print(f"Issue #{int(issue['number'])} {reason}，保留原结果")
-                if targets is not None and action in ("publish", "refresh"):
-                    raise Problem("指定记录不能发布")
+                if targets is not None:
+                    raise Problem("指定记录不能同步")
                 continue
             status = project_status(issue, status_of)
             current = items.get(key)
             if current is None or current.get("markdown") != text or current.get("status") != status:
                 items[key] = dict(markdown=text, status=status, updated_at=instant)
                 revoked.discard(key)
-                print(f"Issue #{int(issue['number'])} 有可发布的变更")
+                print(f"Issue #{int(issue['number'])} 有可同步的变更")
         if targets and targets - seen:
             raise Problem("找不到指定的追踪标识")
     if items == previous["items"] and revoked == set(previous["revoked_keys"]):
