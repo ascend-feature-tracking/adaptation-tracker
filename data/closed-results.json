@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-30T16:22:55+08:00",
+  "generated_at": "2026-12-30T18:33:13+08:00",
   "items": {
     "sgl-project/sglang#31604": {
       "closed_at": "2026-12-22T20:49:07+08:00",
@@ -10,6 +10,10 @@
       "closed_at": "2026-12-24T00:22:37+08:00",
       "status": "已闭环",
       "updated_at": "2026-12-24T00:22:37+08:00"
+    },
+    "sgl-project/sglang#37208": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
     },
     "sgl-project/sglang#37806": {
       "status": "适配中",
@@ -168,6 +172,14 @@
       "status": "已闭环",
       "updated_at": "2026-12-24T00:15:51+08:00"
     },
+    "sgl-project/sglang#54949": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
+    },
+    "sgl-project/sglang#55084": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
+    },
     "sgl-project/sglang#55589": {
       "closed_at": "2026-12-22T20:57:41+08:00",
       "status": "已闭环",
@@ -203,6 +215,14 @@
     "sgl-project/sglang#56222": {
       "status": "适配中",
       "updated_at": "2026-12-24T00:28:36+08:00"
+    },
+    "sgl-project/sglang#56282": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
+    },
+    "sgl-project/sglang#56503": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
     },
     "sgl-project/sglang#56653": {
       "status": "适配中",
@@ -260,10 +280,30 @@
       "status": "已闭环",
       "updated_at": "2026-12-29T09:56:18+08:00"
     },
+    "sgl-project/sglang#58559": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
+    },
+    "sgl-project/sglang#58809": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
+    },
     "sgl-project/sglang#58976": {
       "closed_at": "2026-12-22T20:50:58+08:00",
       "status": "已闭环",
       "updated_at": "2026-12-22T20:50:58+08:00"
+    },
+    "sgl-project/sglang#59345": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
+    },
+    "sgl-project/sglang#59570": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
+    },
+    "sgl-project/sglang#60015": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
     },
     "sgl-project/sglang#60117": {
       "closed_at": "2026-12-24T00:18:45+08:00",
@@ -279,6 +319,10 @@
       "status": "适配中",
       "updated_at": "2026-12-29T10:01:46+08:00"
     },
+    "sgl-project/sglang#60182": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
+    },
     "sgl-project/sglang#60340": {
       "closed_at": "2026-12-24T00:12:57+08:00",
       "status": "已闭环",
@@ -293,9 +337,25 @@
       "status": "适配中",
       "updated_at": "2026-12-29T10:01:46+08:00"
     },
+    "sgl-project/sglang#60534": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
+    },
+    "sgl-project/sglang#60901": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
+    },
     "sgl-project/sglang#61081": {
       "status": "适配中",
       "updated_at": "2026-12-29T10:01:46+08:00"
+    },
+    "sgl-project/sglang#61137": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
+    },
+    "sgl-project/sglang#61144": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
     },
     "vllm-project/vllm#57294": {
       "closed_at": "2026-12-22T20:50:02+08:00",
@@ -331,6 +391,10 @@
     "vllm-project/vllm#68620": {
       "status": "适配中",
       "updated_at": "2026-12-24T00:28:36+08:00"
+    },
+    "vllm-project/vllm#68903": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
     },
     "vllm-project/vllm#69678": {
       "closed_at": "2026-12-23T10:15:27+08:00",
@@ -436,6 +500,10 @@
     "vllm-project/vllm#77720": {
       "status": "适配中",
       "updated_at": "2026-12-29T10:01:46+08:00"
+    },
+    "vllm-project/vllm#78024": {
+      "status": "适配中",
+      "updated_at": "2026-12-30T16:22:55+08:00"
     }
   },
   "revoked_keys": [
